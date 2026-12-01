@@ -41,7 +41,7 @@ features:
 
 <div class="demo-frame demo-frame--hero">
 
-![Kranz v0.16.4 editing a parameterized action, switching between two dark runtimes with distinct accents, then returning to the first](./assets/kranz-demo.gif)
+![Kranz editing a parameterized action and switching to a runtime with a different theme accent](./assets/kranz-demo.gif)
 
 </div>
 
@@ -80,6 +80,8 @@ Start with [What is Kranz?](./guide/what-is-kranz), then follow the
 | Migrations or setup that must run first | [Prerequisites example](./examples/prerequisites) |
 | Repeated commands that differ only by flags or values | [Action parameters example](./examples/action-parameters) |
 | Processes that choose ports at runtime | [Runtime-port laboratory](./examples/runtime-ports) |
+| Services with unexpected CPU or memory usage | [Resource monitor example](./examples/resource-monitor) |
+| Services that take time to stop | [Shutdown progress example](./examples/shutdown-progress) |
 | A coding agent that should join your live stack | [MCP shared-runtime example](./examples/mcp-shared-runtime) |
 
 ## What Kranz keeps together

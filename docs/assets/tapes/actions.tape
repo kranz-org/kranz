@@ -1,19 +1,28 @@
-# Regenerate with: vhs docs/assets/tapes/actions.tape
-# Run from the repository root with a release-stamped binary in ./bin:
-#   make build VERSION=v0.14.0
+# Build first: make build BIN_DIR=bin/docs-demo VERSION=0.20.0
+# Regenerate from the repository root: vhs docs/assets/tapes/actions.tape
 Output docs/assets/actions.gif
 
 Set Shell "bash"
+Set Framerate 12
 Set FontSize 15
 Set Width 1000
 Set Height 620
 Set Padding 16
 Set LineHeight 1.2
 
+Set TypingSpeed 1ms
 Hide
-Type "cd examples/moonflight && unset NO_COLOR && export TERM=xterm-256color COLORTERM=truecolor FORCE_COLOR=1 PATH=$PWD/../../bin:$PATH && rm -rf .kranz-demo && clear"
+Type "set +o history; unset PROMPT_COMMAND; PS1='demo$ '"
 Enter
-Sleep 1s
+Type "demo_root=$(mktemp -d /tmp/kranz-demo.XXXXXX); demo_root=$(cd $demo_root && pwd -P); demo_bin=$PWD/bin/docs-demo; mkdir -p $demo_root/user $demo_root/tmp; git ls-files -z examples | xargs -0 tar -cf - | tar -xf - -C $demo_root; export HOME=$demo_root/user XDG_CONFIG_HOME=$demo_root/user TMPDIR=$demo_root/tmp PATH=$demo_bin:/usr/bin:/bin TERM=xterm-256color COLORTERM=truecolor; unset NO_COLOR"
+Enter
+Type `printf '\nui:\n  theme: dracula\n  background: theme\n' >> "$demo_root/examples/moonflight/kranz.yaml"`
+Enter
+Type `sed -i.bak '/^[[:space:]]*dir: \.$/d' "$demo_root/examples/moonflight/kranz.yaml"`
+Enter
+Type "kranz -C $demo_root/examples/moonflight up -d >/dev/null; cd $demo_root/examples/moonflight; trap 'kranz down >/dev/null 2>&1; cd /; rm -rf $demo_root' EXIT; clear"
+Enter
+Set TypingSpeed 20ms
 Show
 
 Type "kranz"
@@ -49,3 +58,6 @@ Hide
 Escape
 Type "q"
 Sleep 2s
+
+Type "exit"
+Enter

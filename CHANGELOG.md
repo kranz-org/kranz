@@ -4,6 +4,26 @@ All notable changes to Kranz are documented here. The project follows [Semantic 
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-01
+
+### Added
+
+- Open Resources with `Ctrl+P` to compare CPU and resident memory across
+  services and runtimes. Drill into a service or supervisor for process
+  metrics and history. The CLI command `kranz top` and the MCP tool
+  `resource_usage` read the same samples.
+- Show progress after confirming shutdown in the TUI. Hide the progress view,
+  cancel between service stops, or quit while the runtime finishes stopping.
+- Runnable examples and animated walkthroughs for resource monitoring and
+  staged shutdown.
+
+### Fixed
+
+- Forced light and dark modes stay readable after applying or saving
+  appearance settings, even when the terminal background uses the other mode.
+- Shutdown runs the configured stop command for a detached service set to
+  stop on exit when its interrupted start may have created a resource.
+
 ## [0.19.1] - 2026-11-23
 
 ### Added
@@ -1124,7 +1144,8 @@ artifacts.
 - Explicit global-user and project-config save destinations in the live theme picker.
 - Native compatibility for common Process Compose configurations.
 
-[Unreleased]: https://github.com/kranz-org/kranz/compare/v0.19.1...HEAD
+[Unreleased]: https://github.com/kranz-org/kranz/compare/v0.20.0...HEAD
+[0.20.0]: https://github.com/kranz-org/kranz/compare/v0.19.1...v0.20.0
 [0.19.1]: https://github.com/kranz-org/kranz/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/kranz-org/kranz/compare/v0.18.1...v0.19.0
 [0.18.1]: https://github.com/kranz-org/kranz/compare/v0.18.0...v0.18.1

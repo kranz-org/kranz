@@ -42,6 +42,12 @@ The focused row controls what Details and Logs show. Checked rows are the
 targets for batch lifecycle shortcuts such as `s`, `Shift+S`, and `Shift+R`.
 The `r` shortcut always starts from the focused service.
 
+<div class="demo-frame">
+
+![TUI dashboard with the service tree and selected service details on the left and the log panel on the right](../assets/tui-overview.png)
+
+</div>
+
 ## A first session
 
 1. Use `↑` / `↓` or `j` / `k` to focus a service.
@@ -126,6 +132,31 @@ or the mouse wheel. Press `Esc` to dismiss confirmation or close the viewer.
 The example walks through a shared dependency and a live health probe.
 [Dependency viewer example](../examples/dependency-viewer)
 
+## Monitor CPU and memory
+
+Press `Ctrl+P` to open Resources. Compare current CPU and resident memory
+(RSS) alongside service states. Select a service or the `[system] Supervisor`
+row and press `Enter` to see its process list and recent charts. Press `w` in
+details to change the chart window.
+Measurements from a previous runtime session can appear in the same window.
+The `┆ runtime start` marker shows where the current session began.
+
+<div class="demo-frame">
+
+![Resource details with CPU and resident memory charts above the monitored service's process list](../assets/tui-resource-monitor.png)
+
+</div>
+
+Press `l` from the runtime's service list to see all supervisors. Press `l`
+again to return to the service list you came from, or select a supervisor and
+press `Enter` to open its services. `Tab` switches between runtime totals and
+services across runtimes. Press `Space` to freeze the rows while choosing an
+entry.
+
+The same supervisor samples are available to the CLI and MCP. Try the
+workloads and watch the recording in the [resource monitor
+example](../examples/resource-monitor).
+
 ## Work with logs
 
 Panel `3` follows the focused service by default. `Shift+3` pins it while you
@@ -168,13 +199,31 @@ kranz attach
 Every TUI is attached to an independently owned runtime, including the one
 opened by bare `kranz`. The quit confirmation always shows
 which managed processes and configured detached resources will stop and which
-external resources will remain active. Confirm shutdown with `Enter` or `y`,
-press `d` to detach the TUI and keep the complete runtime running, or press `c`
-for **Close & choose**: stop this runtime and immediately choose another in the
-same TUI process. Use `Esc` or `n` to stay.
+external resources will remain active. Confirm with `Enter` or `y` to open
+shutdown progress. Press `d` to detach the TUI and keep the complete runtime
+running. Press `c` for **Close & choose** to stop this runtime and choose another
+in the same TUI process. Use `Esc` or `n` to stay.
 
 The [CLI workflow](./cli-workflow) and [MCP guide](./mcp) operate the same live
 runtime. A restart from either is reflected immediately in this TUI.
+
+## Follow shutdown progress
+
+After confirming shutdown, the TUI shows how many service stops remain.
+Press `Esc` to move progress to the dashboard footer. Press `a` while
+cancellation is available to finish the stop already in progress and leave
+the remaining services running. Services that already stopped stay stopped.
+Press `q` to quit the TUI while the supervisor finishes the shutdown. If you
+keep the TUI open, it exits when shutdown completes successfully.
+
+<div class="demo-frame">
+
+![Shutdown progress dialog with the remaining service count and keys to hide progress, cancel, or quit](../assets/tui-shutdown-progress.png)
+
+</div>
+
+The [shutdown progress example](../examples/shutdown-progress) shows these
+controls with two services that take time to stop.
 
 ## Switch between local runtimes
 
@@ -239,6 +288,7 @@ the recovery actions.
 | `e` / `Ctrl+E` | Export the selected run to clipboard / a chosen file |
 | `p` | Switch to another local Kranz runtime |
 | `m` | Open the configuration map |
+| `Ctrl+P` | Open Resources for CPU and memory |
 | `Ctrl+T` | Open the theme and appearance picker |
 | `Ctrl+L` | Reload configuration |
 | `?` | Open help |

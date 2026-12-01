@@ -50,6 +50,7 @@ Use the matching MCP tool with `runtime: NAME`:
 | Need | MCP tool |
 | --- | --- |
 | Service state | `status` |
+| CPU and memory usage (Kranz 0.20.0+) | `resource_usage` |
 | Bounded logs | `logs` |
 | Declared and detected ports | `ports` |
 | Owner of a local port | `port_inspect` |
@@ -62,6 +63,7 @@ Use CLI only as a fallback or for a surface MCP does not expose:
 
 ```bash
 KRANZ_PROJECT=NAME kranz status --output json
+KRANZ_PROJECT=NAME kranz top --window 10m --output json
 KRANZ_PROJECT=NAME kranz logs SERVICE --tail 200
 KRANZ_PROJECT=NAME kranz ports --output json
 KRANZ_PROJECT=NAME kranz services info SERVICE

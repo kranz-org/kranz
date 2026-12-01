@@ -1,6 +1,6 @@
 # MCP demo smoke evidence
 
-Recorded: 2026-09-09 on macOS arm64 with the v0.14.0 release candidate.
+Verified on December 1, 2026, on macOS arm64 with Kranz 0.20.0.
 
 The deterministic client in `examples/mcp-shared-runtime/mcp_client.py` started
 `kranz mcp`, negotiated MCP `2025-11-25`, and used only resource/tool calls.

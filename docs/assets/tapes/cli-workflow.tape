@@ -1,9 +1,5 @@
-# Focused v0.14.0 CLI recording: narrow status with a filter and a row template,
-# preview what a restart touches, run it, then inspect the numbered runs and read
-# only the newest run's retained logs.
-# Regenerate from the repository root:
-#   make build VERSION=v0.14.0
-#   vhs docs/assets/tapes/cli-workflow.tape
+# Build first: make build BIN_DIR=bin/docs-demo VERSION=0.20.0
+# Regenerate from the repository root: vhs docs/assets/tapes/cli-workflow.tape
 Output docs/assets/cli-workflow.gif
 
 Set Shell "bash"
@@ -15,14 +11,13 @@ Set LineHeight 1.2
 Set Framerate 12
 Set TypingSpeed 18ms
 
+Set TypingSpeed 1ms
 Hide
-Type "DEMO_DIR=/private/tmp/kranz-cli-demo"
+Type `DEMO_DIR=$(mktemp -d /tmp/kranz-demo.XXXXXX); DEMO_DIR=$(cd $DEMO_DIR && pwd -P); mkdir -p "$DEMO_DIR/user" "$DEMO_DIR/tmp"; export HOME="$DEMO_DIR/user" XDG_CONFIG_HOME="$DEMO_DIR/user" TMPDIR="$DEMO_DIR/tmp"`
 Enter
-Type `rm -rf "$DEMO_DIR" && mkdir -p "$DEMO_DIR"`
+Type `mkdir -p "$DEMO_DIR"`
 Enter
-Type `cp examples/mcp-shared-runtime/kranz.yaml examples/mcp-shared-runtime/api.py bin/kranz "$DEMO_DIR/"`
-Enter
-Type `"$DEMO_DIR/kranz" -C "$DEMO_DIR" down >/dev/null 2>&1 || true`
+Type `cp examples/mcp-shared-runtime/kranz.yaml examples/mcp-shared-runtime/api.py bin/docs-demo/kranz "$DEMO_DIR/"`
 Enter
 Type `"$DEMO_DIR/kranz" -C "$DEMO_DIR" up --start -d`
 Enter
@@ -32,6 +27,7 @@ Enter
 Sleep 1s
 Type `cd "$DEMO_DIR" && unset NO_COLOR && export TERM=xterm-256color COLORTERM=truecolor FORCE_COLOR=1 PATH="$DEMO_DIR:$PATH" && PS1='$ ' && clear`
 Enter
+Set TypingSpeed 18ms
 Show
 
 # One service is stopped, so the filter and the row template both have work to do.

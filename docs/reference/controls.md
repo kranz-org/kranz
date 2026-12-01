@@ -52,6 +52,31 @@ services into the operation through the dependency graph.
 
 The viewer stays open during execution and shows the result in either view.
 
+### CPU and memory
+
+Press `Ctrl+P` to open Resources. The service table shows lifecycle states
+alongside the latest samples, including queued services, services starting or
+waiting for a readiness probe, and services stopping.
+
+| Key | Action |
+| --- | --- |
+| `Enter` | Open the selected service or supervisor's CPU and memory charts and process list, or open a selected runtime's service list |
+| `l` | From a supervisor's services, open Supervisors. From Supervisors, return to the service list you came from. From details, return to the parent list. |
+| `Tab` | Switch between Supervisors and All services at the top level |
+| `Space` | Freeze or resume the list or charts |
+| `f` | Toggle active-only filtering in a service list |
+| `↑` / `↓`, `k` / `j`, mouse wheel | Select a row or scroll process details |
+| `Page Up` / `Page Down`, `Home` / `End` | Scroll by a page or jump to the start or end |
+| `↑` from the first row | Focus the sort header on a live list. Use `←` or `→` to choose a column, `a` or `d` to set ascending or descending order, and `↓` to return to the rows |
+| `w` | Cycle the chart window through 1, 2, 5, and 10 minutes and 1 hour |
+| `r` | Cycle the live refresh interval through 1, 2, 5, and 10 seconds |
+| `Esc` | Return from details to the parent list, or close Resources from a list |
+| `Ctrl+P` or `q` | Close Resources |
+
+Click a sortable column heading to change the sort. To see another runtime's
+services, press `l` from the initial service list to reach Supervisors,
+select the runtime, and press `Enter`.
+
 ### Action parameters
 
 An action whose command is assembled from values ends in `◆`, and `c` opens
@@ -175,6 +200,7 @@ deletes a completed run after confirmation; active runs cannot be deleted.
 
 | Key | Action |
 | --- | --- |
+| `Ctrl+P` | Open Resources |
 | `Ctrl+T` | Theme and appearance picker |
 | `Ctrl+L` | Apply detected configuration changes and reload terminal appearance |
 | `Ctrl+O` | Hand terminal to a shell; press again to return |
@@ -182,14 +208,26 @@ deletes a completed run after confirmation; active runs cannot be deleted.
 | `p` | Switch to another local Kranz runtime |
 | `?` | Help |
 | `q` | Open the quit confirmation from the dashboard |
-| `Ctrl+C` | Immediate shutdown |
+| `Ctrl+C` | Start shutdown without opening the confirmation |
 
-The quit confirmation shows the complete shutdown plan. `Enter` or `y` stops
-the runtime and quits, `d` detaches the TUI while keeping the runtime running,
-and `c` stops the current runtime and opens the live runtime chooser without
-leaving the TUI. `Esc` or `n` stays on the current dashboard. Shutdown stops
-process-owned services and only detached services with `stop_on_exit: true`;
-other external resources are listed and remain active.
+The quit confirmation shows the complete shutdown plan. `Enter` or `y` starts
+shutdown and opens progress, `d` detaches the TUI while keeping the runtime
+running, and `c` stops the current runtime and opens the live runtime chooser
+without leaving the TUI. `Esc` or `n` stays on the current dashboard. Shutdown
+stops process-owned services and only detached services with
+`stop_on_exit: true`. Other external resources are listed and remain active.
+
+### Shutdown progress
+
+| Key | Action |
+| --- | --- |
+| `Esc` | Hide the progress view and follow shutdown in the dashboard footer |
+| `a` | Request cancellation before the next service stop. Any stop already underway runs to completion |
+| `q` | Quit the TUI and let the runtime finish shutdown |
+
+The footer keeps the available actions after you hide progress. Cancellation
+leaves the runtime and its remaining services running. Completed stops stay
+in effect. When shutdown succeeds, any TUI still following progress exits.
 
 In the runtime list opened with `p`, `Enter` attaches to another compatible
 runtime or closes the list when the current runtime is selected. Press `s`

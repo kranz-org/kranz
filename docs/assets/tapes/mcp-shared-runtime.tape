@@ -1,10 +1,5 @@
-# Privacy-safe MCP walkthrough. The right pane is a deterministic client that
-# performs real MCP resource and tool calls while the left pane shows the same
-# live runtime in the TUI. No fixture JSON, personal paths, or runtime IDs are
-# rendered.
-# Regenerate from the repository root:
-#   make build VERSION=v0.14.0
-#   vhs docs/assets/tapes/mcp-shared-runtime.tape
+# Build first: make build BIN_DIR=bin/docs-demo VERSION=0.20.0
+# Regenerate from the repository root: vhs docs/assets/tapes/mcp-shared-runtime.tape
 Output docs/assets/mcp-shared-runtime.gif
 
 Set Shell "bash"
@@ -15,16 +10,13 @@ Set Padding 12
 Set LineHeight 1.2
 Set Framerate 12
 
+Set TypingSpeed 1ms
 Hide
-Type "DEMO_DIR=/private/tmp/kranz-mcp-demo; DEMO_SESSION=kranz-mcp-demo"
-Enter
-Type "make build VERSION=v0.14.0"
+Type `DEMO_DIR=$(mktemp -d /tmp/kranz-demo.XXXXXX); DEMO_DIR=$(cd $DEMO_DIR && pwd -P); mkdir -p "$DEMO_DIR/user" "$DEMO_DIR/tmp"; export HOME="$DEMO_DIR/user" XDG_CONFIG_HOME="$DEMO_DIR/user" TMPDIR="$DEMO_DIR/tmp"; DEMO_SESSION=kranz-mcp-demo; alias tmux="tmux -L kranz-capture-$$"`
 Enter
 Type `mkdir -p "$DEMO_DIR"`
 Enter
-Type `cp examples/mcp-shared-runtime/kranz.yaml examples/mcp-shared-runtime/api.py examples/mcp-shared-runtime/mcp_client.py bin/kranz "$DEMO_DIR/"`
-Enter
-Type `"$DEMO_DIR/kranz" -C "$DEMO_DIR" down >/dev/null 2>&1 || true`
+Type `cp examples/mcp-shared-runtime/kranz.yaml examples/mcp-shared-runtime/api.py examples/mcp-shared-runtime/mcp_client.py bin/docs-demo/kranz "$DEMO_DIR/"`
 Enter
 Type `"$DEMO_DIR/kranz" -C "$DEMO_DIR" up --start -d`
 Enter

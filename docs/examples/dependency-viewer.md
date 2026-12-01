@@ -13,6 +13,12 @@ make dev
 ./bin/kranz-dev -C examples/dependency-viewer
 ```
 
+<div class="demo-frame">
+
+![Completed Start in the dependency graph, with running dependencies above gateway and stopped dependents below](../assets/tui-dependency-viewer.png)
+
+</div>
+
 1. Focus `gateway` and press `g`. Above it, `catalog` and `search` share
    `datastore`. Below it, `dashboard` and `reports` depend on `gateway`, and
    `export` depends on `reports`.

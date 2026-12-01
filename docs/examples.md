@@ -19,6 +19,8 @@ Start from the repository root after building or installing Kranz.
   <a class="example-card" href="./examples/dependency-viewer"><strong>TUI dependency viewer</strong>Inspect both directions, watch real health checks, and preview batch operations.</a>
   <a class="example-card" href="./examples/full-stack"><strong>Full dependency graph</strong>Two APIs, a gateway, a worker, health gates, and recovery.</a>
   <a class="example-card" href="./examples/runtime-ports"><strong>Runtime ports</strong>See how Kranz discovers listeners from processes and children.</a>
+  <a class="example-card" href="./examples/resource-monitor"><strong>Resource monitor</strong>Compare CPU bursts and memory usage across service process trees.</a>
+  <a class="example-card" href="./examples/shutdown-progress"><strong>Shutdown progress</strong>Watch services stop in order, cancel between stops, or let the runtime finish in the background.</a>
   <a class="example-card" href="./examples/mcp-shared-runtime"><strong>MCP shared runtime</strong>Prove that CLI and MCP operate one live session and one action-run identity.</a>
 </div>
 
@@ -38,6 +40,8 @@ Start from the repository root after building or installing Kranz.
 | Live graph status and batch previews in the TUI | [Dependency viewer](./examples/dependency-viewer) |
 | Dependency fan-out, fan-in, health, and recovery | [Full stack](./examples/full-stack) |
 | Declared, detected, stale, and dynamic ports | [Runtime ports](./examples/runtime-ports) |
+| Live CPU and memory, historical peaks, and per-process details | [Resource monitor](./examples/resource-monitor) |
+| What happens when you stop a runtime from the TUI | [Shutdown progress](./examples/shutdown-progress) |
 | A coding agent joining the runtime you already use | [MCP shared runtime](./examples/mcp-shared-runtime) |
 
 ::: tip Safe by construction

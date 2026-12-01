@@ -1,7 +1,5 @@
-# Kranz v0.16.4: typed action parameters across two dark runtimes.
-# Re-record with VHS 0.11.0: vhs docs/assets/tapes/kranz-demo.tape
-# VHS 0.12.0 has an upstream cancelled-render regression.
-
+# Build first: make build BIN_DIR=bin/docs-demo VERSION=0.20.0
+# Regenerate from the repository root: vhs docs/assets/tapes/kranz-demo.tape
 Output docs/assets/kranz-demo.gif
 
 Set Shell "bash"
@@ -13,9 +11,9 @@ Set TypingSpeed 35ms
 Set Framerate 20
 
 Hide
-Type "DEMO_ROOT=/tmp/kranz-v016-hero"
+Type "DEMO_ROOT=$(mktemp -d /tmp/kranz-demo.XXXXXX); DEMO_ROOT=$(cd $DEMO_ROOT && pwd -P)"
 Enter
-Type `rm -rf "$DEMO_ROOT" && mkdir -p "$DEMO_ROOT/params" "$DEMO_ROOT/stack/scripts" "$DEMO_ROOT/tmp"`
+Type `mkdir -p "$DEMO_ROOT/params" "$DEMO_ROOT/stack/scripts" "$DEMO_ROOT/tmp" "$DEMO_ROOT/user"`
 Enter
 Type `cp examples/action-parameters/kranz.yaml examples/action-parameters/seed.sh "$DEMO_ROOT/params/" && chmod +x "$DEMO_ROOT/params/seed.sh"`
 Enter
@@ -25,7 +23,7 @@ Type `printf '\nui:\n  theme: tokyo-night\n  accent: "#7DCFFF"\n  background: th
 Enter
 Type `printf '\nui:\n  theme: dracula\n  accent: "#FF9E64"\n  background: theme\n' >> "$DEMO_ROOT/stack/kranz.yaml"`
 Enter
-Type `cp bin/kranz "$DEMO_ROOT/kranz" && export TMPDIR="$DEMO_ROOT/tmp" PATH="$DEMO_ROOT:$PATH" TERM=xterm-256color COLORTERM=truecolor && unset NO_COLOR`
+Type `cp bin/docs-demo/kranz "$DEMO_ROOT/kranz" && export HOME="$DEMO_ROOT/user" XDG_CONFIG_HOME="$DEMO_ROOT/user" TMPDIR="$DEMO_ROOT/tmp" PATH="$DEMO_ROOT:$PATH" TERM=xterm-256color COLORTERM=truecolor && unset NO_COLOR`
 Enter
 Type `kranz -C "$DEMO_ROOT/stack" up -d >/dev/null`
 Enter
@@ -59,7 +57,6 @@ Enter
 Sleep 1200ms
 Type "p"
 Sleep 1s
-Down
 Enter
 Sleep 2s
 Type "q"
