@@ -43,7 +43,7 @@ func readLinuxResourceProcess(pid int, uid string, pageSize uint64) (resourcePro
 	if err != nil {
 		return resourceProcess{}, false
 	}
-	defer dir.Close()
+	defer func() { _ = dir.Close() }()
 	if !linuxProcessMatchesUID(dir, uid) {
 		return resourceProcess{}, false
 	}
@@ -63,7 +63,7 @@ func linuxProcessMatchesUID(dir *os.Root, uid string) bool {
 	if err != nil {
 		return false
 	}
-	defer status.Close()
+	defer func() { _ = status.Close() }()
 	lines := bufio.NewScanner(status)
 	for lines.Scan() {
 		line, ok := strings.CutPrefix(lines.Text(), "Uid:")
