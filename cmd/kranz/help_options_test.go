@@ -21,6 +21,7 @@ var optionValues = map[string]string{
 	"NAME":       "sample",
 	"COMMAND":    "true",
 	"D":          "5m",
+	"FIELD":      "cpu",
 	"NAME=VALUE": "target=phone",
 }
 
@@ -55,8 +56,17 @@ func TestEveryDocumentedOptionIsAcceptedByItsCommand(t *testing.T) {
 						return
 					}
 					args := append([]string{"-C", directory, "--output=json"}, path...)
-					if kranzcli.PathString(path) == "actions run" {
+					switch kranzcli.PathString(path) {
+					case "actions run":
 						args = append(args, "sample/check")
+					case "top":
+						t.Setenv("TMPDIR", directory)
+						if spelling[0] == "--live" {
+							if _, err := parseTop(spelling); err != nil {
+								t.Fatal(err)
+							}
+							return
+						}
 					}
 					var stdout, stderr bytes.Buffer
 					if code := execute(append(args, spelling...), &stdout, &stderr); code == 0 {
@@ -142,6 +152,9 @@ func TestCompletionValuesAreAcceptedByTheirCommand(t *testing.T) {
 					// machine contract that answers before a format-specific
 					// renderer ever runs.
 					args := append([]string{"-C", directory}, path...)
+					if kranzcli.PathString(path) == "top" {
+						t.Setenv("TMPDIR", directory)
+					}
 					var stdout, stderr bytes.Buffer
 					if code := execute(append(args, spelling, value), &stdout, &stderr); code == kranzcli.ExitUsage {
 						t.Errorf("completion offers %s %s, which `kranz %s` rejects: %s",

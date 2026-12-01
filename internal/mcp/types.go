@@ -90,8 +90,8 @@ type rpcError struct {
 }
 
 // toolDefinition carries exactly one handler. A runtime-scoped tool is written
-// against a resolved runtime and cannot run without one; a global tool answers
-// for the MCP process and takes no runtime argument.
+// against a resolved runtime and cannot run without one. A global tool can
+// answer for the MCP process or handle its own runtime addressing.
 type toolDefinition struct {
 	Name         string         `json:"name"`
 	Description  string         `json:"description"`

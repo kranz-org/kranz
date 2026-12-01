@@ -65,6 +65,8 @@ func (m *Model) View() string {
 		content = m.renderThemeView()
 	case ModeConfigMap:
 		content = m.renderConfigMapView()
+	case ModeResources:
+		content = m.renderResources()
 	case ModeDependencies:
 		content = m.placeOverlay(m.dependencyModalContent())
 	case ModeRunList:
@@ -229,10 +231,11 @@ func (m *Model) dashboardLeftWidth() int {
 	return leftWidth
 }
 
-// renderHeader renders project identity, service counts, and the help control.
+// renderHeader renders project identity, service counts, and header controls.
 func (m *Model) renderHeader() string {
 	running, pending, stopped := m.serviceCounts()
-	left := HeaderStyle.Render(fmt.Sprintf("KRANZ  /  %s", m.cfg.Project))
+	identity := fmt.Sprintf("KRANZ  /  %s", m.cfg.Project)
+	left := HeaderStyle.Render(identity)
 	summary := RunningBadgeStyle.Render(fmt.Sprintf("%d active", running)) + "  " +
 		StartingBadgeStyle.Render(fmt.Sprintf("%d pending", pending)) + "  " +
 		StoppedBadgeStyle.Render(fmt.Sprintf("%d stopped", stopped))
@@ -244,9 +247,15 @@ func (m *Model) renderHeader() string {
 	if m.width < 90 {
 		rightText = ContextBarStyle.Render(version) + "  " + HelpKeyStyle.Render("[?] help") + " "
 	}
-	available := max(0, m.width-lipgloss.Width(left))
-	rightText = ansi.Truncate(rightText, available, "…")
-	right := rightText
+	if state := m.shutdownProgress; state != nil && state.hidden && state.intent != "a" {
+		status := "  " + HelpKeyStyle.Render("Shutting down…")
+		left = HeaderStyle.Render(ansi.Truncate(identity, max(0, m.width-lipgloss.Width(status)-2), "…")) + status
+		rightText = summary + "   " + ContextBarStyle.Render(version) + " "
+		if m.width < 90 {
+			rightText = ContextBarStyle.Render(version) + " "
+		}
+	}
+	right := ansi.Truncate(rightText, max(0, m.width-lipgloss.Width(left)), "…")
 
 	width := m.width
 	spaces := width - lipgloss.Width(left) - lipgloss.Width(right)

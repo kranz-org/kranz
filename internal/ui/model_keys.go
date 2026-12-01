@@ -71,6 +71,8 @@ func (m *Model) handleKeyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.handleThemeKeys(msg)
 	case ModeConfigMap:
 		return m.handleConfigMapKeys(msg)
+	case ModeResources:
+		return m, m.handleResourceKeys(msg)
 	case ModeDependencies:
 		return m.handleDependencyKeys(msg)
 	case ModeRunList:
@@ -98,6 +100,9 @@ func (m *Model) handleKeyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) handleNormalKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if key.Matches(msg, m.keys.Resources) {
+		return m, m.openResources()
+	}
 	if key.Matches(msg, m.keys.LogTool) {
 		return m, m.toggleLogCommand()
 	}

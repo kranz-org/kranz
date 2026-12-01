@@ -82,6 +82,22 @@ func helpSections() []helpSection {
 			{"PgUp/PgDown", "Scroll by a page. Home and End jump to the first and last row."},
 			{"Esc", "Dismiss confirmation or close the viewer"},
 		}},
+		{title: "RESOURCES (Ctrl+P)", entries: []helpEntry{
+			{"Enter", "Open the selected supervisor's services or the selected row's details"},
+			{"l", "Go up from details or a supervisor's services. Press l in Supervisors to return to the previous service list."},
+			{"Tab", "Switch between Supervisors and All services"},
+			{"Space", "Pause or resume live resource updates"},
+			{"f", "Toggle active-only filtering in a service list"},
+			{"w", "Cycle the resource history window (1m / 2m / 5m / 10m / 1h)"},
+			{"r", "Cycle the refresh interval (1 / 2 / 5 / 10 seconds)"},
+			{"↑ / ↓", "Press Up from the first row to focus the sort header, and Down to return"},
+			{"← / →", "Choose a column while the sort header is focused"},
+			{"a / d", "Sort the focused column in ascending or descending order"},
+			{"↑/k ↓/j", "Select a row or scroll process details"},
+			{"PgUp/PgDown", "Scroll by a page. Home and End jump to the start and end."},
+			{"Esc", "Return from details to the parent list, or close Resources from a list"},
+			{"Ctrl+P / q", "Close Resources"},
+		}},
 		{title: "ACTION PARAMETERS", entries: []helpEntry{
 			{"Enter", "Open an action's parameters, a parameter's values, or a text field"},
 			{"Space", "Mark the focused value or toggle the focused checkbox"},
@@ -1044,7 +1060,10 @@ func flushModalContentWidth(terminalWidth, preferred int) int {
 // groups. A narrow modal therefore gains another footer row instead of
 // cutting a key binding or its label in half.
 func renderModalShortcutRows(groups []string, width int, textStyle lipgloss.Style) []string {
-	const indent = "  "
+	return renderIndentedModalShortcutRows(groups, width, textStyle, "  ")
+}
+
+func renderIndentedModalShortcutRows(groups []string, width int, textStyle lipgloss.Style, indent string) []string {
 	rows := make([]string, 0, 2)
 	current := indent
 	for _, group := range groups {

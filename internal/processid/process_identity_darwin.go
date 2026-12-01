@@ -1,6 +1,6 @@
 //go:build darwin
 
-package runtime
+package processid
 
 import (
 	"fmt"
@@ -9,7 +9,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func processIdentity(pid int) (int, string, error) {
+func Identity(pid int) (int, string, error) {
 	info, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
 	if err != nil {
 		return 0, "", err
@@ -18,7 +18,7 @@ func processIdentity(pid int) (int, string, error) {
 	return int(info.Eproc.Pgid), fmt.Sprintf("darwin-start:%d.%06d", started.Sec, started.Usec), nil
 }
 
-func processParent(pid int) (int, error) {
+func Parent(pid int) (int, error) {
 	info, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
 	if err != nil {
 		return 0, err
@@ -26,7 +26,7 @@ func processParent(pid int) (int, error) {
 	return int(info.Eproc.Ppid), nil
 }
 
-func processStartedAt(pid int) (time.Time, error) {
+func StartedAt(pid int) (time.Time, error) {
 	info, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
 	if err != nil {
 		return time.Time{}, err

@@ -164,7 +164,7 @@ func (m *Model) logScopeLive(key logCommandKey) bool {
 
 // Called only from Init/Update. Rendering and scrolling never execute commands.
 func (m *Model) syncLogCommands() tea.Cmd {
-	if m.exiting || m.mode == ModeRuntimeLost {
+	if (m.exiting && m.shutdownProgress == nil) || m.mode == ModeRuntimeLost {
 		m.stopLogCommands()
 		return nil
 	}

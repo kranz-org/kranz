@@ -29,8 +29,9 @@ const cancelGrace = 5 * time.Second
 // constructed — that is the whole point of routing every call through
 // app.API instead of a concrete type.
 type Client struct {
-	conn *net.UnixConn
-	c    *codec
+	resourceUsageSupported bool
+	conn                   *net.UnixConn
+	c                      *codec
 
 	idSeq atomic.Uint64
 
@@ -151,6 +152,7 @@ func dialContextWithProtocolRange(ctx context.Context, socketPath, clientVersion
 		}
 	}
 	client.c.version = hello.AgreedProtocol
+	client.resourceUsageSupported = hello.ResourceUsage
 	if err := unixConn.SetDeadline(time.Time{}); err != nil {
 		_ = conn.Close()
 		return nil, err

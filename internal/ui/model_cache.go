@@ -27,6 +27,9 @@ type cachedActionLogLine struct {
 // dashboard settle. Mouse recovery has its own direct 250 ms watchdog and is
 // deliberately not coupled to this model clock.
 func (m *Model) runtimePollInterval() time.Duration {
+	if m.shutdownProgress != nil {
+		return activeRuntimePollInterval
+	}
 	for _, svc := range m.allServices {
 		if app.ServiceStartPlanned(svc) {
 			return activeRuntimePollInterval

@@ -13,6 +13,7 @@ import (
 
 	"github.com/kranz-org/kranz/internal/app"
 	"github.com/kranz-org/kranz/internal/config"
+	"github.com/kranz-org/kranz/internal/resource"
 	"github.com/kranz-org/kranz/internal/service"
 )
 
@@ -23,7 +24,11 @@ import (
 // duplicate that ownership, it just exposes the one Local instance it wraps
 // to more than one process.
 type Supervisor struct {
-	local *app.Local
+	local             *app.Local
+	resources         *resourceMonitor
+	resourceName      string
+	resourceStartedAt time.Time
+	resourceDone      chan struct{}
 
 	listener   *net.UnixListener
 	socketPath string
@@ -57,8 +62,21 @@ type Supervisor struct {
 // once Serve starts — Supervisor becomes its sole owner, matching how
 // service.Manager already requires a single owner for process-supervised
 // services.
-func NewSupervisor(local *app.Local) *Supervisor {
+func NewSupervisor(local *app.Local, session ...*SessionHandle) *Supervisor {
+	var storage *resourceStorage
+	name := local.Config().RuntimeName()
+	startedAt := time.Now().UTC()
+	if len(session) > 0 && session[0] != nil {
+		meta := session[0].Metadata()
+		name, storage = meta.Name, runtimeResourceStorage(meta)
+		if !meta.StartedAt.IsZero() {
+			startedAt = meta.StartedAt
+		}
+	}
 	return &Supervisor{
+		resources:         newResourceMonitor(storage),
+		resourceName:      name,
+		resourceStartedAt: startedAt,
 		local:             local,
 		conns:             make(map[*net.UnixConn]struct{}),
 		connected:         make(map[uint64]ClientInfo),
@@ -85,6 +103,8 @@ func (s *Supervisor) Listen(socketPath string) error {
 	}
 	s.listener = listener
 	s.socketPath = socketPath
+	s.resourceDone = make(chan struct{})
+	go s.resources.run(s.local, s.closed, s.resourceDone)
 	return nil
 }
 
@@ -149,6 +169,9 @@ func (s *Supervisor) Close() error {
 		}
 	})
 	s.connWG.Wait()
+	if s.resourceDone != nil {
+		<-s.resourceDone
+	}
 	return s.closeErr
 }
 
@@ -324,7 +347,7 @@ func (s *Supervisor) handshake(c *codec) (service.RunProvenance, ClientInfo, boo
 	}
 	resp := helloResponse{
 		ProtocolMin: protocolVersion, ProtocolMax: protocolVersion,
-		ServerVersion: kranzVersion(), AgreedProtocol: protocolVersion,
+		ServerVersion: kranzVersion(), AgreedProtocol: protocolVersion, ResourceUsage: true,
 	}
 	body, err := json.Marshal(resp)
 	if err != nil {
@@ -366,6 +389,11 @@ func (s *Supervisor) dispatch(ctx context.Context, c *codec, msg envelope, lease
 	switch msg.Method {
 	case methodClients:
 		result = clientsResponse{Clients: s.ConnectedClients()}
+	case methodResourceUsage:
+		var options resource.Options
+		if err = json.Unmarshal(msg.Body, &options); err == nil {
+			result, err = s.resourceResponse(options)
+		}
 	case methodShutdown:
 		if err = decodeShutdownRequest(msg.Body); err == nil {
 			err = s.shutdownApplication()

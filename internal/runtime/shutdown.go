@@ -48,7 +48,7 @@ func (s *Supervisor) startShutdown(session *shutdownSession) error {
 		return errors.New("shutdown is already in progress")
 	}
 	op := &stagedShutdown{
-		progress:     app.ShutdownProgress{Remaining: s.local.ShutdownRemaining()},
+		progress:     app.ShutdownProgress{Preparing: true, Remaining: s.local.ShutdownRemaining()},
 		done:         make(chan struct{}),
 		disconnected: session.disconnected,
 		reported:     make(chan struct{}, 1),
@@ -64,6 +64,7 @@ func (s *Supervisor) runStagedShutdown(op *stagedShutdown) {
 	aborted, err := s.local.ShutdownInStages(func(remaining int, final bool) bool {
 		s.shutdownMu.Lock()
 		defer s.shutdownMu.Unlock()
+		op.progress.Preparing = false
 		op.progress.Remaining = remaining
 		if op.abortRequested {
 			return false

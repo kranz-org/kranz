@@ -78,6 +78,9 @@ func (m *Model) handleMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	if m.exiting {
 		return m, nil
 	}
+	if m.mode == ModeResources {
+		return m, m.handleResourceMouse(msg)
+	}
 	if model, cmd, handled := m.handleLogSelectionMouse(msg); handled {
 		return model, cmd
 	}
