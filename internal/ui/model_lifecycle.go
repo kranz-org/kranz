@@ -833,6 +833,13 @@ func (m *Model) handleOperationResult(msg operationResultMsg) (tea.Model, tea.Cm
 }
 
 func (m *Model) beginShutdown() (tea.Model, tea.Cmd) {
+	if controller, ok := m.app.(app.ShutdownController); ok {
+		return m.beginShutdownProgress(controller)
+	}
+	return m.beginLegacyShutdown()
+}
+
+func (m *Model) beginLegacyShutdown() (tea.Model, tea.Cmd) {
 	m.detachOnExit = false
 	return m.beginExit("Shutting down")
 }

@@ -18,6 +18,14 @@ func (m *Manager) StartService(name string) error {
 }
 
 func (m *Manager) startService(ctx context.Context, name string, recovery bool) error {
+	// Give a pending shutdown exclusive access to the set of running services.
+	// Automatic recovery waits for an abort to reopen the gate.
+	if recovery {
+		m.shutdownGate.RLock()
+	} else if !m.shutdownGate.TryRLock() {
+		return errors.New("application is shutting down; new processes are disabled")
+	}
+	defer m.shutdownGate.RUnlock()
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -40,6 +48,9 @@ func (m *Manager) startService(ctx context.Context, name string, recovery bool) 
 	}
 	svc.lifecycleMu.Lock()
 	defer svc.lifecycleMu.Unlock()
+	if recovery && !svc.DesiredRunning() {
+		return nil
+	}
 	if svc.Config.IsDetached() {
 		if alreadyRunning(svc.Status()) {
 			return m.startDetachedService(ctx, svc)
@@ -433,6 +444,9 @@ func (m *Manager) restartServices(ctx context.Context, names []string, includeDe
 	// cannot swap or remove services mid-restart out from under this plan.
 	m.reloadMu.Lock()
 	defer m.reloadMu.Unlock()
+	if m.shuttingDown.Load() {
+		return errors.New("application is shutting down; new processes are disabled")
+	}
 	for _, name := range names {
 		if _, ok := m.GetService(name); !ok {
 			return fmt.Errorf("service %q not found", name)
@@ -518,6 +532,9 @@ func (m *Manager) RestartAllContext(ctx context.Context) error {
 	// See RestartService: block a concurrent reload for the whole operation.
 	m.reloadMu.Lock()
 	defer m.reloadMu.Unlock()
+	if m.shuttingDown.Load() {
+		return errors.New("application is shutting down; new processes are disabled")
+	}
 	order, err := m.topologicalSort()
 	if err != nil {
 		return err

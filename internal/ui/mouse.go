@@ -72,6 +72,12 @@ func renderedTextRegionHit(rendered string, x, y int, label string, leftCells, r
 // keyboard input. Keeping both paths aligned prevents click-only behavior from
 // drifting away from documented shortcuts.
 func (m *Model) handleMouseMsg(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
+	if m.shutdownProgress != nil {
+		return m.handleShutdownProgressMouse(msg)
+	}
+	if m.exiting {
+		return m, nil
+	}
 	if model, cmd, handled := m.handleLogSelectionMouse(msg); handled {
 		return model, cmd
 	}

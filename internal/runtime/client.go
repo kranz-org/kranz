@@ -523,6 +523,23 @@ func (c *Client) Shutdown() error {
 	return errors.Join(err, c.Close())
 }
 
+func (c *Client) StartShutdown() error {
+	_, err := call[emptyRequest, emptyResponse](c, context.Background(), methodStartShutdown, emptyRequest{})
+	if err != nil && err.Error() == fmt.Sprintf("unknown method %q", methodStartShutdown) {
+		return app.ErrShutdownProgressUnsupported
+	}
+	return err
+}
+
+func (c *Client) ShutdownProgress() (app.ShutdownProgress, error) {
+	return call[emptyRequest, app.ShutdownProgress](c, context.Background(), methodShutdownProgress, emptyRequest{})
+}
+
+func (c *Client) AbortShutdown() error {
+	_, err := call[emptyRequest, emptyResponse](c, context.Background(), methodAbortShutdown, emptyRequest{})
+	return err
+}
+
 func (c *Client) RunAction(ctx context.Context, id config.ActionID) (app.ActionResult, error) {
 	return call[actionIDRequest, app.ActionResult](c, ctx, methodRunAction, actionIDRequest{ID: id})
 }
@@ -674,3 +691,5 @@ func (c *Client) AppendLogAtForTest(name string, timestamp time.Time, line strin
 }
 
 var _ app.API = (*Client)(nil)
+
+var _ app.ShutdownController = (*Client)(nil)

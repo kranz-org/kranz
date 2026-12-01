@@ -31,6 +31,7 @@ type Manager struct {
 	discoveryCancel      context.CancelFunc
 	discoveryDone        chan struct{}
 	shuttingDown         atomic.Bool
+	shutdownGate         sync.RWMutex
 	exitRequest          atomic.Pointer[projectExitRequest]
 	reloadMu             sync.Mutex
 	pendingReload        []PendingChange
@@ -166,6 +167,9 @@ func (m *Manager) Config() *config.Config {
 func (m *Manager) ApplyConfig(next *config.Config) (ReloadResult, error) {
 	m.reloadMu.Lock()
 	defer m.reloadMu.Unlock()
+	if m.shuttingDown.Load() {
+		return ReloadResult{}, errors.New("application is shutting down")
+	}
 	if next == nil {
 		return ReloadResult{}, errors.New("new configuration is nil")
 	}

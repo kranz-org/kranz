@@ -29,7 +29,12 @@ func (m *Model) View() string {
 	if m.logSelection != nil && m.logSelection.active {
 		mode = ModeNormal
 	}
+	if m.shutdownProgress != nil {
+		mode = modeShutdownProgress
+	}
 	switch mode {
+	case modeShutdownProgress:
+		content = m.renderShutdownProgress()
 	case ModeHelp:
 		content = m.renderHelpView()
 	case ModeHealthHistory:

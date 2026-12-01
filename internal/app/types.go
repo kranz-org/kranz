@@ -237,3 +237,13 @@ type ShutdownPlan struct {
 	DetachedStop []string
 	DetachedKeep []string
 }
+
+// ShutdownProgress describes a supervisor-owned shutdown. Remaining includes
+// the service currently stopping. Done becomes true after the shutdown has
+// completed, aborted, or failed.
+type ShutdownProgress struct {
+	Remaining int
+	Done      bool
+	Aborted   bool
+	Error     string
+}
