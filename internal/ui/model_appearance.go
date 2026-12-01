@@ -36,8 +36,8 @@ const (
 type themeBackgroundSource uint8
 
 const (
-	// themeBackgroundSourceTerminal leaves the canvas unpainted so the terminal
-	// profile supplies its exact background.
+	// themeBackgroundSourceTerminal inherits the terminal profile's background
+	// when it matches the active light or dark mode.
 	themeBackgroundSourceTerminal themeBackgroundSource = iota
 	// themeBackgroundSourceTheme paints the canvas with the theme's own surface.
 	themeBackgroundSourceTheme
@@ -130,16 +130,12 @@ func colorModeIsDark(mode string, terminalDark bool) bool {
 }
 
 func applyAppearance(name, accent, background, colorMode string, terminalDark bool) (Theme, error) {
-	custom, isCustom := customBackgroundColor(background)
-	return ApplyThemeVariant(
-		name,
-		accent,
-		custom,
-		colorModeIsDark(colorMode, terminalDark),
-		// A pinned canvas colour is by definition painted by Kranz, so it can
-		// never leave the canvas to the terminal.
-		!isCustom && normalizeBackgroundSource(background) == backgroundTerminal,
-	)
+	custom, _ := customBackgroundColor(background)
+	dark := colorModeIsDark(colorMode, terminalDark)
+	// Paint the variant's canvas when the terminal would put its text on a
+	// background of the opposite brightness.
+	terminalCanvas := normalizeBackgroundSource(background) == backgroundTerminal && dark == terminalDark
+	return ApplyThemeVariant(name, accent, custom, dark, terminalCanvas)
 }
 
 func newThemeColorInput() textinput.Model {
@@ -199,28 +195,33 @@ func (m *Model) applyDetectedBackground(dark bool, source string) tea.Cmd {
 		return nil
 	}
 	m.terminalDark = dark
-	_, _, _, colorMode := effectiveAppearance(m.cfg.UI, m.userSettings)
-	if m.mode == ModeThemes {
+	_, _, background, colorMode := effectiveAppearance(m.cfg.UI, m.userSettings)
+	inThemePicker := m.mode == ModeThemes || m.mode == ModeConfirmThemeSave
+	if inThemePicker {
+		background = m.themePickerBackground()
 		colorMode = m.themeColorMode
 	}
-	if colorMode != colorModeAuto {
+	if colorMode != colorModeAuto && background != backgroundTerminal {
 		return nil
 	}
-	if m.mode == ModeThemes {
+	if inThemePicker {
 		m.previewThemePicker()
 	} else if err := m.applyEffectiveAppearance(); err != nil {
 		m.addNotification("appearance", "Could not adapt to terminal background: "+err.Error(), config.LogError)
 		return nil
 	}
-	mode := "light"
-	if dark {
-		mode = "dark"
+	if colorMode == colorModeAuto {
+		mode := "light"
+		if dark {
+			mode = "dark"
+		}
+		m.addNotification("appearance", source+" appearance changed to "+mode, config.LogInfo)
 	}
-	m.addNotification("appearance", source+" appearance changed to "+mode, config.LogInfo)
 	return tea.ClearScreen
 }
 
 func (m *Model) openThemePicker() {
+	m.themeBeforeDark = m.terminalDark
 	m.themeBefore = m.activeTheme
 	m.settingsBefore = m.userSettings
 	m.syncThemePickerControls()
@@ -527,6 +528,7 @@ func (m *Model) applyReloadedAppearance(msg appearanceReloadMsg) {
 	m.cfg = &updated
 	m.userSettings = msg.userSettings
 	m.activeTheme = theme
+	m.themeBeforeDark = m.terminalDark
 	m.themeBefore = theme
 	m.settingsBefore = msg.userSettings
 	m.syncThemePickerControls()
@@ -690,9 +692,12 @@ func (m *Model) cancelThemePicker() {
 	m.themeColorInput.Blur()
 	m.themeColorEditing = false
 	m.userSettings = m.settingsBefore
+	m.mode = ModeNormal
+	if m.terminalDark != m.themeBeforeDark && m.applyEffectiveAppearance() == nil {
+		return
+	}
 	m.activeTheme = m.themeBefore
 	applyPalette(m.themeBefore)
-	m.mode = ModeNormal
 }
 
 func (m *Model) previewThemePicker() {

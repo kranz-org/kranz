@@ -1262,7 +1262,10 @@ func (m *Model) themePickerBackgroundLabel() string {
 	case themeBackgroundSourceTheme:
 		return "THEME · painted " + m.activeTheme.Background
 	default:
-		return "TERMINAL · inherited"
+		if m.activeTheme.TerminalCanvas {
+			return "TERMINAL · inherited"
+		}
+		return "TERMINAL · painted for mode"
 	}
 }
 

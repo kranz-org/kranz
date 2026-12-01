@@ -80,6 +80,71 @@ func TestThemePickerEnterAppliesWithoutSaving(t *testing.T) {
 	}
 }
 
+func TestThemePickerAppliesReadableCanvasWhenModeOpposesTerminal(t *testing.T) {
+	restoreDefaultTheme(t)
+	previousProfile := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.TrueColor)
+	t.Cleanup(func() { lipgloss.SetColorProfile(previousProfile) })
+
+	for _, tc := range []struct {
+		name         string
+		darkTerminal bool
+		mode         string
+		presses      int
+	}{
+		{name: "light on dark", darkTerminal: true, mode: colorModeLight, presses: 2},
+		{name: "dark on light", darkTerminal: false, mode: colorModeDark, presses: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			model := NewModelWithOptions(&config.Config{
+				Project: "Canvas",
+				UI:      config.UIConfig{Theme: "kranz", Background: backgroundTerminal},
+				Services: map[string]config.Service{
+					"api": {Command: "exit 0"},
+				},
+			}, "test", ModelOptions{DarkBackground: &tc.darkTerminal})
+			defer model.Shutdown()
+			model.width, model.height, model.ready = 100, 28, true
+			if !model.activeTheme.TerminalCanvas {
+				t.Fatal("auto mode did not inherit the terminal canvas")
+			}
+
+			_, _ = model.Update(tea.KeyMsg{Type: tea.KeyCtrlT})
+			for range tc.presses {
+				_, _ = model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'m'}})
+			}
+			preview := model.activeTheme
+			_, _ = model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+
+			if model.mode != ModeNormal || model.userSettings.ColorMode != tc.mode || model.userSettings.Background != "" {
+				t.Fatalf("unexpected applied settings: mode %v, settings %#v", model.mode, model.userSettings)
+			}
+			if preview.TerminalCanvas || model.activeTheme != preview {
+				t.Fatal("applied dashboard should use the painted preview palette")
+			}
+			frame := model.View()
+			prefix := terminalStylePrefix(lipgloss.NewStyle().Background(ColorBackground))
+			if prefix == "" || !strings.Contains(frame, prefix) {
+				t.Fatal("dashboard frame did not paint the canvas")
+			}
+			assertFrameRestoresCanvasBackground(t, frame)
+
+			// Cancel must resolve the original mode against the latest detection.
+			model.openThemePicker()
+			model.cycleThemeColorMode()
+			_, _ = model.Update(backgroundColorMsg{dark: !tc.darkTerminal})
+			model.cancelThemePicker()
+			if !model.activeTheme.TerminalCanvas || model.activeTheme.Background != preview.Background {
+				t.Fatal("matching terminal should inherit its canvas and keep the forced palette")
+			}
+			_, _ = model.Update(backgroundColorMsg{dark: tc.darkTerminal})
+			if model.activeTheme != preview {
+				t.Fatal("opposite terminal should restore the painted palette")
+			}
+		})
+	}
+}
+
 func TestThemeAccentEditorOpensWithoutProjectAccentAndAppliesHexSuffix(t *testing.T) {
 	model := NewModel(&config.Config{
 		Project: "Custom Accent", UI: config.UIConfig{Theme: "forest"},
