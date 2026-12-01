@@ -45,16 +45,18 @@ ui:
 
 ### background
 
-- `terminal` — keep your terminal's own background and derive the rest of the
-  palette from it. Transparency and background images keep working.
+- `terminal` — keep your terminal's own background, including transparency and
+  background images, when the active mode matches the detected terminal
+  background. If a pinned mode differs, Kranz paints that variant's canvas until
+  the modes match again.
 - `theme` — paint the theme's own canvas instead.
 - `#RRGGBB` — use an exact color. Kranz derives the surrounding palette and a
   readable text set from it.
 
 ### color_mode
 
-`auto` detects whether the terminal background is light or dark. Pin `dark` or
-`light` when a terminal reports its background inaccurately.
+`auto` detects whether the terminal background is light or dark. Choose `dark`
+or `light` to keep a fixed palette or override inaccurate detection.
 
 ## Themes
 
