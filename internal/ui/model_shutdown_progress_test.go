@@ -62,11 +62,15 @@ func TestShutdownProgressCancelsAndReturnsToDashboard(t *testing.T) {
 		t.Fatal("Esc dismissed shutdown progress")
 	}
 	abort := clickRenderedText(t, model, shutdownAbortLabel)
-	_, _ = model.update(abort())
+	abortResult := abort()
 	if stub.abortCalls != 1 || !strings.Contains(ansi.Strip(model.View()), "Cancelling after the current stop") {
 		t.Fatal("cancel did not wait for the runtime to finish its current stop")
 	}
-	_, follow := model.update(shutdownProgressMsg{progress: app.ShutdownProgress{Done: true, Aborted: true}})
+	_, _ = model.update(shutdownProgressMsg{progress: app.ShutdownProgress{Done: true, Aborted: true}})
+	if !model.exiting {
+		t.Fatal("TUI accepted new operations before the abort response")
+	}
+	_, follow := model.update(abortResult)
 	if follow != nil {
 		if _, quit := follow().(tea.QuitMsg); quit {
 			t.Fatal("cancelled shutdown quit the TUI")

@@ -18,12 +18,14 @@ const (
 )
 
 type shutdownProgressView struct {
-	controller app.ShutdownController
-	background string
-	accepted   bool
-	known      bool
-	remaining  int
-	intent     string
+	controller   app.ShutdownController
+	background   string
+	accepted     bool
+	known        bool
+	remaining    int
+	intent       string
+	abortPending bool
+	terminal     *shutdownProgressMsg
 }
 
 type shutdownStartedMsg struct{ err error }
@@ -75,7 +77,7 @@ func (m *Model) handleShutdownStarted(msg shutdownStartedMsg) (tea.Model, tea.Cm
 	case "q":
 		return m, tea.Quit
 	case "a":
-		return m, tea.Batch(abortShutdown(state), pollShutdownProgress(state.controller))
+		return m, tea.Batch(state.requestAbort(), pollShutdownProgress(state.controller))
 	default:
 		return m, pollShutdownProgress(state.controller)
 	}
@@ -88,13 +90,20 @@ func pollShutdownProgress(controller app.ShutdownController) tea.Cmd {
 	})
 }
 
-func abortShutdown(state *shutdownProgressView) tea.Cmd {
+func (state *shutdownProgressView) requestAbort() tea.Cmd {
+	state.abortPending = true
 	return func() tea.Msg { return shutdownAbortMsg{state: state, err: state.controller.AbortShutdown()} }
 }
 
 func (m *Model) handleShutdownProgress(msg shutdownProgressMsg) (tea.Model, tea.Cmd) {
 	state := m.shutdownProgress
 	if state == nil {
+		return m, nil
+	}
+	if state.abortPending && (msg.err != nil || msg.progress.Done) {
+		// Wait for the abort response before this connection can start another
+		// shutdown. The abort request belongs to the operation shown here.
+		state.terminal = &msg
 		return m, nil
 	}
 	if msg.err != nil {
@@ -118,7 +127,15 @@ func (m *Model) handleShutdownProgress(msg shutdownProgressMsg) (tea.Model, tea.
 }
 
 func (m *Model) handleShutdownAbort(msg shutdownAbortMsg) (tea.Model, tea.Cmd) {
-	if state := m.shutdownProgress; state != nil && state == msg.state && msg.err != nil {
+	state := m.shutdownProgress
+	if state == nil || state != msg.state {
+		return m, nil
+	}
+	state.abortPending = false
+	if state.terminal != nil {
+		return m.handleShutdownProgress(*state.terminal)
+	}
+	if msg.err != nil {
 		state.intent = ""
 		m.addNotification("system", "Cannot cancel shutdown: "+readableLog(msg.err.Error()), config.LogWarn)
 	}
@@ -161,7 +178,7 @@ func (m *Model) handleShutdownProgressKey(value string) (tea.Model, tea.Cmd) {
 		}
 		state.intent = "a"
 		if state.accepted {
-			return m, abortShutdown(state)
+			return m, state.requestAbort()
 		}
 	}
 	return m, nil
