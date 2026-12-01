@@ -409,6 +409,7 @@ type Model struct {
 	lastListClickAt     time.Time
 	systemAppearanceSet bool
 	systemDark          bool
+	themeBeforeDark     bool
 	themeBefore         Theme
 	settingsBefore      usersettings.Settings
 	themeCursor         int
