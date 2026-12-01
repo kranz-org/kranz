@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/kranz-org/kranz/internal/config"
@@ -199,4 +200,16 @@ type API interface {
 	SetServiceDesiredRunningForTest(name string, desiredRunning bool)
 	AppendLogForTest(name, line string)
 	AppendLogAtForTest(name string, timestamp time.Time, line string)
+}
+
+// ErrShutdownProgressUnsupported indicates that the runtime only supports
+// the synchronous shutdown RPC.
+var ErrShutdownProgressUnsupported = errors.New("runtime does not support shutdown progress")
+
+// ShutdownController is implemented by runtime clients that can detach from a
+// shutdown without canceling it.
+type ShutdownController interface {
+	StartShutdown() error
+	ShutdownProgress() (ShutdownProgress, error)
+	AbortShutdown() error
 }

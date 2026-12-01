@@ -465,6 +465,22 @@ func (l *Local) Shutdown() error {
 	return l.manager.Shutdown()
 }
 
+// ShutdownRemaining estimates the number of services eligible for shutdown
+// before the staged worker acquires the manager's lifecycle locks.
+func (l *Local) ShutdownRemaining() int {
+	return l.manager.ShutdownRemaining()
+}
+
+// ShutdownInStages lets the supervisor review each stop and the final
+// application shutdown before they begin.
+func (l *Local) ShutdownInStages(proceed func(remaining int, final bool) bool) (aborted bool, err error) {
+	aborted, err = l.manager.ShutdownInStages(proceed)
+	if !aborted && err == nil {
+		l.healthChecker.StopAll()
+	}
+	return aborted, err
+}
+
 func (l *Local) RunAction(ctx context.Context, id config.ActionID) (ActionResult, error) {
 	return l.manager.RunAction(ctx, id)
 }

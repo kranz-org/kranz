@@ -48,6 +48,7 @@ const (
 	ModeParamEdit
 	ModeParamForm
 	ModeDependencies
+	modeShutdownProgress
 )
 
 type runViewMode uint8
@@ -468,6 +469,7 @@ type Model struct {
 	runtimeStopErr      string
 	runtimeStopSeq      uint64
 	exiting             bool
+	shutdownProgress    *shutdownProgressView
 
 	recoveryReason      string
 	recoveryBusy        bool
@@ -653,6 +655,9 @@ func (m *Model) pollServices() tea.Cmd {
 
 // RequestedExitCode returns the exit code requested by an availability policy.
 func (m *Model) RequestedExitCode() int {
+	if m.shutdownProgress != nil {
+		return 0
+	}
 	requested, code := m.app.ProjectExitRequested()
 	if !requested {
 		return 0
@@ -758,6 +763,12 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.addNotification("port", message+"; retrying", config.LogInfo)
 		return m.retryPortConflict()
+	case shutdownStartedMsg:
+		return m.handleShutdownStarted(msg)
+	case shutdownProgressMsg:
+		return m.handleShutdownProgress(msg)
+	case shutdownAbortMsg:
+		return m.handleShutdownAbort(msg)
 	case shutdownResultMsg:
 		if msg.chooseAfterClose {
 			return m.handleCloseAndChooseResult(msg.err)
@@ -828,6 +839,9 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case tickMsg:
+		if m.shutdownProgress != nil {
+			return m, m.pollServices()
+		}
 		m.expireToast()
 		if m.mode == ModeRuntimeLost {
 			// The current connection is dead: do not poll it, but keep the
@@ -844,7 +858,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, m.pollServices()
 			}
 			m.projectExitHandled = true
-			return m.beginShutdown()
+			return m.beginLegacyShutdown()
 		}
 		return m, tea.Batch(
 			m.pollServices(),

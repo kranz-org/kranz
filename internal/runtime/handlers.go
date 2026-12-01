@@ -145,9 +145,6 @@ var handlers = map[string]handlerFunc{
 		requested, code := l.ProjectExitRequested()
 		return projectExitRequestedResponse{Requested: requested, Code: code}, nil
 	}),
-	methodShutdown: handler(func(_ context.Context, l *app.Local, _ emptyRequest) (emptyResponse, error) {
-		return emptyResponse{}, l.Shutdown()
-	}),
 	methodRunAction: handler(func(ctx context.Context, l *app.Local, req actionIDRequest) (app.ActionResult, error) {
 		return l.RunAction(ctx, req.ID)
 	}),

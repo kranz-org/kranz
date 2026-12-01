@@ -41,15 +41,16 @@ type Supervisor struct {
 
 	connWG sync.WaitGroup
 
-	closeOnce                 sync.Once
-	closeErr                  error
-	closed                    chan struct{}
-	shutdownOnce              sync.Once
-	shutdownRequested         chan struct{}
-	applicationShutdownOnce   sync.Once
-	applicationShutdownDone   chan struct{}
-	applicationShutdownResult any
-	applicationShutdownErr    error
+	closeOnce               sync.Once
+	closeErr                error
+	closed                  chan struct{}
+	shutdownOnce            sync.Once
+	shutdownRequested       chan struct{}
+	shutdownMu              sync.Mutex
+	stagedShutdown          *stagedShutdown
+	legacyShutdownStarted   bool
+	applicationShutdownOnce sync.Once
+	applicationShutdownErr  error
 }
 
 // NewSupervisor wraps local. local must not be driven by any other caller
@@ -58,18 +59,16 @@ type Supervisor struct {
 // services.
 func NewSupervisor(local *app.Local) *Supervisor {
 	return &Supervisor{
-		local:                   local,
-		conns:                   make(map[*net.UnixConn]struct{}),
-		connected:               make(map[uint64]ClientInfo),
-		closed:                  make(chan struct{}),
-		shutdownRequested:       make(chan struct{}),
-		applicationShutdownDone: make(chan struct{}),
+		local:             local,
+		conns:             make(map[*net.UnixConn]struct{}),
+		connected:         make(map[uint64]ClientInfo),
+		closed:            make(chan struct{}),
+		shutdownRequested: make(chan struct{}),
 	}
 }
 
-// ShutdownRequested closes after a successful remote Shutdown RPC response
-// has been written. The process owner uses it to tear down the listener and
-// registry entry after the application layer has stopped its services.
+// ShutdownRequested closes when the application has shut down and the
+// process owner can tear down the listener and registry entry.
 func (s *Supervisor) ShutdownRequested() <-chan struct{} { return s.shutdownRequested }
 
 // Listen binds socketPath and accepts
@@ -172,6 +171,7 @@ func (s *Supervisor) handleConn(conn *net.UnixConn) {
 	pending := make(map[uint64]context.CancelFunc)
 	leases := newConnectionLeases()
 	var wg sync.WaitGroup
+	shutdown := &shutdownSession{disconnected: make(chan struct{})}
 
 	for {
 		msg, err := c.receive()
@@ -200,7 +200,7 @@ func (s *Supervisor) handleConn(conn *net.UnixConn) {
 					pendingMu.Unlock()
 					cancel()
 				}()
-				s.dispatch(ctx, c, msg, leases)
+				s.dispatch(ctx, c, msg, leases, shutdown)
 			}(msg)
 		default:
 			// A response or an unrecognized type from a client is not
@@ -208,6 +208,7 @@ func (s *Supervisor) handleConn(conn *net.UnixConn) {
 			// tearing down the connection over a stray message.
 		}
 	}
+	close(shutdown.disconnected)
 	pendingMu.Lock()
 	for _, cancel := range pending {
 		cancel()
@@ -358,41 +359,40 @@ func sanitizeClientIdentityText(value string, maxRunes int) string {
 	return string(clean)
 }
 
-func (s *Supervisor) dispatch(ctx context.Context, c *codec, msg envelope, leases *connectionLeases) {
-	// clients is supervisor state rather than application state: it describes
-	// who is talking to this runtime, which app.Local has no way to know.
-	if msg.Method == methodClients {
-		body, err := json.Marshal(clientsResponse{Clients: s.ConnectedClients()})
-		if err != nil {
-			body, _ = json.Marshal(errorPayload{Kind: errorGeneric, Message: err.Error()})
-			_ = c.send(envelope{Type: messageError, ID: msg.ID, Body: body})
-			return
-		}
-		_ = c.send(envelope{Type: messageResponse, ID: msg.ID, Body: body})
-		return
-	}
-	entry, ok := handlers[msg.Method]
-	if !ok {
-		body, _ := json.Marshal(errorPayload{Kind: errorGeneric, Message: fmt.Sprintf("unknown method %q", msg.Method)})
-		_ = c.send(envelope{Type: messageError, ID: msg.ID, Body: body})
-		return
-	}
-	if err := validateInteractiveLease(msg, leases); err != nil {
-		body, _ := json.Marshal(errorPayload{Kind: errorGeneric, Message: err.Error()})
-		_ = c.send(envelope{Type: messageError, ID: msg.ID, Body: body})
-		return
-	}
+func (s *Supervisor) dispatch(ctx context.Context, c *codec, msg envelope, leases *connectionLeases, shutdown *shutdownSession) {
 	var result any
 	var err error
-	if msg.Method == methodShutdown {
-		s.applicationShutdownOnce.Do(func() {
-			s.applicationShutdownResult, s.applicationShutdownErr = entry(context.Background(), s.local, msg.Body)
-			close(s.applicationShutdownDone)
-		})
-		<-s.applicationShutdownDone
-		result, err = s.applicationShutdownResult, s.applicationShutdownErr
-	} else {
-		result, err = entry(ctx, s.local, msg.Body)
+	var afterResponse func()
+	switch msg.Method {
+	case methodClients:
+		result = clientsResponse{Clients: s.ConnectedClients()}
+	case methodShutdown:
+		if err = decodeShutdownRequest(msg.Body); err == nil {
+			err = s.shutdownApplication()
+		}
+		result = emptyResponse{}
+		afterResponse = s.requestRuntimeShutdown
+	case methodStartShutdown:
+		if err = decodeShutdownRequest(msg.Body); err == nil {
+			err = s.startShutdown(shutdown)
+		}
+		result = emptyResponse{}
+	case methodShutdownProgress:
+		if err = decodeShutdownRequest(msg.Body); err == nil {
+			result, afterResponse, err = s.shutdownProgress(shutdown)
+		}
+	case methodAbortShutdown:
+		if err = decodeShutdownRequest(msg.Body); err == nil {
+			err = s.abortShutdown(shutdown)
+		}
+		result = emptyResponse{}
+	default:
+		entry, ok := handlers[msg.Method]
+		if !ok {
+			err = fmt.Errorf("unknown method %q", msg.Method)
+		} else if err = validateInteractiveLease(msg, leases); err == nil {
+			result, err = entry(ctx, s.local, msg.Body)
+		}
 	}
 	if err != nil {
 		payload := encodeError(err)
@@ -418,8 +418,8 @@ func (s *Supervisor) dispatch(ctx context.Context, c *codec, msg envelope, lease
 		_ = c.send(envelope{Type: messageError, ID: msg.ID, Body: body})
 		return
 	}
-	if err := c.send(envelope{Type: messageResponse, ID: msg.ID, Body: body}); err == nil && msg.Method == methodShutdown {
-		s.shutdownOnce.Do(func() { close(s.shutdownRequested) })
+	if err := c.send(envelope{Type: messageResponse, ID: msg.ID, Body: body}); err == nil && afterResponse != nil {
+		afterResponse()
 	}
 }
 

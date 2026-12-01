@@ -1453,3 +1453,39 @@ func (checker staticPortChecker) CheckPort(portNumber int) (*config.PortInfo, er
 func (checker staticPortChecker) CheckPorts([]int) (map[int]*config.PortInfo, error) {
 	return checker.details, nil
 }
+
+func TestStagedShutdownCanAbortAfterTheFinalServiceStops(t *testing.T) {
+	stopOnExit := true
+	serviceConfig := config.Service{
+		Supervision: config.SupervisionDetached,
+		StopOnExit:  &stopOnExit,
+		Lifecycle: config.LifecycleConfig{
+			Start: &config.Action{Command: "true", Shell: "/bin/sh"},
+			Stop:  &config.Action{Command: "true", Shell: "/bin/sh"},
+		},
+	}
+	manager := NewManager(&config.Config{Services: map[string]config.Service{"worker": serviceConfig}})
+	t.Cleanup(func() { _ = manager.Shutdown() })
+	if err := manager.StartService("worker"); err != nil {
+		t.Fatal(err)
+	}
+	worker, _ := manager.GetService("worker")
+	aborted, err := manager.ShutdownInStages(func(remaining int, final bool) bool {
+		if final {
+			if remaining != 0 || worker.Status() != config.StatusStopped {
+				t.Fatalf("finalization began before the worker stopped: remaining=%d status=%s", remaining, worker.Status())
+			}
+			return false
+		}
+		if remaining != 1 {
+			t.Fatalf("remaining before the stop = %d", remaining)
+		}
+		return true
+	})
+	if !aborted || err != nil {
+		t.Fatalf("shutdown abort = %v, error = %v", aborted, err)
+	}
+	if err := manager.StartService("worker"); err != nil {
+		t.Fatalf("start after aborted finalization: %v", err)
+	}
+}

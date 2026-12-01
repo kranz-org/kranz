@@ -153,6 +153,17 @@ func (m *Manager) ForceStopServices(names []string) error {
 }
 
 func (m *Manager) stopServices(names []string, includeDependents bool) error {
+	if !m.shutdownGate.TryRLock() {
+		return errors.New("application is shutting down")
+	}
+	defer m.shutdownGate.RUnlock()
+	if m.shuttingDown.Load() {
+		return errors.New("application is shutting down")
+	}
+	return m.stopSelectedServices(names, includeDependents)
+}
+
+func (m *Manager) stopSelectedServices(names []string, includeDependents bool) error {
 	order, err := m.topologicalSort()
 	if err != nil {
 		order = m.configSnapshot().ServiceNames()
@@ -181,25 +192,96 @@ func (m *Manager) stopServices(names []string, includeDependents bool) error {
 		if svc, ok := m.GetService(name); ok && svc.Config.IsDetached() && !svc.CanStop() {
 			continue
 		}
-		if err := m.StopService(name); err != nil {
-			stopErrors = append(stopErrors, fmt.Errorf("%s: %w", name, err))
-			svc, _ := m.GetService(name)
-			if svc != nil {
-				svc.AppendLog(fmt.Sprintf("[Kranz] Stop failed: %v", err))
-			}
+		if err := m.stopTrackedService(name); err != nil {
+			stopErrors = append(stopErrors, err)
 		}
 	}
 
 	return errors.Join(stopErrors...)
 }
 
+func (m *Manager) stopTrackedService(name string) error {
+	if err := m.StopService(name); err != nil {
+		if svc, ok := m.GetService(name); ok {
+			svc.AppendLog(fmt.Sprintf("[Kranz] Stop failed: %v", err))
+		}
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	return nil
+}
+
+func (m *Manager) shutdownStopOrder() []string {
+	order, err := m.topologicalSort()
+	if err != nil {
+		order = m.configSnapshot().ServiceNames()
+	}
+	names := make([]string, 0, len(order))
+	for i := len(order) - 1; i >= 0; i-- {
+		name := order[i]
+		svc, ok := m.GetService(name)
+		if !ok || !svc.Config.StopOnExitEnabled() {
+			continue
+		}
+		if svc.Config.IsDetached() {
+			if !svc.CanStop() {
+				continue
+			}
+		} else if svc.Status() == config.StatusStopped && !svc.DesiredRunning() {
+			continue
+		}
+		names = append(names, name)
+	}
+	return names
+}
+
+// ShutdownRemaining reports the current number of services eligible to stop
+// on exit. The worker recalculates the order once lifecycle operations settle.
+func (m *Manager) ShutdownRemaining() int {
+	return len(m.shutdownStopOrder())
+}
+
+// ShutdownInStages stops services in reverse dependency order. The caller can
+// decline the next stop or finalization by returning false from proceed.
+func (m *Manager) ShutdownInStages(proceed func(remaining int, final bool) bool) (aborted bool, err error) {
+	// Restarts hold reloadMu while entering the shutdown gate to start
+	// services. Wait for those operations and take the locks in that order.
+	m.reloadMu.Lock()
+	defer m.reloadMu.Unlock()
+	m.shutdownGate.Lock()
+	defer m.shutdownGate.Unlock()
+	names := m.shutdownStopOrder()
+	var stopErrors []error
+	for index, name := range names {
+		if !proceed(len(names)-index, false) {
+			return true, errors.Join(stopErrors...)
+		}
+		if err := m.stopTrackedService(name); err != nil {
+			stopErrors = append(stopErrors, err)
+		}
+	}
+	if !proceed(0, len(stopErrors) == 0) {
+		return true, errors.Join(stopErrors...)
+	}
+	if len(stopErrors) > 0 {
+		return false, errors.Join(stopErrors...)
+	}
+	m.shuttingDown.Store(true)
+	m.stopBackground()
+	m.actions.Shutdown()
+	return false, nil
+}
+
+func (m *Manager) stopBackground() {
+	m.stopListenerDiscovery()
+	m.stopAllStatusMonitors()
+	m.stopAllDetachedLogs()
+}
+
 // Shutdown rejects new starts and stops every child process exactly once, then
 // shuts down the action runner.
 func (m *Manager) Shutdown() error {
 	m.shuttingDown.Store(true)
-	m.stopListenerDiscovery()
-	m.stopAllStatusMonitors()
-	m.stopAllDetachedLogs()
+	m.stopBackground()
 	m.actions.CancelActive()
 	names := make([]string, 0)
 	for _, svc := range m.Services() {
@@ -207,7 +289,7 @@ func (m *Manager) Shutdown() error {
 			names = append(names, svc.Name)
 		}
 	}
-	err := m.ForceStopServices(names)
+	err := m.stopSelectedServices(names, false)
 	m.actions.Shutdown()
 	return err
 }
