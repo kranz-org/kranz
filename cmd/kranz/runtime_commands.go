@@ -96,7 +96,7 @@ func startRuntime(options kranzcli.GlobalOptions) (*runtimeHost, *config.Config,
 		return fail(err)
 	}
 	local := app.NewLocal(cfg, cfgPaths, app.Options{SessionID: metadata.ID, LoadOptions: &loadOptions})
-	supervisor := kranzruntime.NewSupervisor(local)
+	supervisor := kranzruntime.NewSupervisor(local, session)
 	if err := supervisor.Listen(metadata.Socket); err != nil {
 		_ = session.Close()
 		return fail(err)

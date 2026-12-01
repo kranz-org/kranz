@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/kranz-org/kranz/internal/processid"
 	"github.com/kranz-org/kranz/pkg/ringbuffer"
 )
 
@@ -21,6 +22,7 @@ type ProcessManager struct {
 	stopMu           sync.Mutex
 	outputMu         sync.Mutex
 	cmd              *exec.Cmd
+	birthFingerprint string
 	stdout           *ringbuffer.RingBuffer
 	stderr           *ringbuffer.RingBuffer
 	output           []CapturedOutput
@@ -235,9 +237,11 @@ func (pm *ProcessManager) launch(cmd *exec.Cmd, env map[string]string) (int, err
 		return 0, fmt.Errorf("start process: %w", err)
 	}
 
+	_, fingerprint, _ := processid.Identity(cmd.Process.Pid)
 	waitDone := make(chan struct{})
 	pm.mu.Lock()
 	pm.cmd = cmd
+	pm.birthFingerprint = fingerprint
 	pm.waitDone = waitDone
 	pm.waitErr = nil
 	pm.mu.Unlock()

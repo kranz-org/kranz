@@ -26,7 +26,7 @@ const waitTransportGrace = 5 * time.Second
 // exactly, so a tool cannot appear without being listed here, and a listed
 // name cannot resolve to nothing.
 var toolNames = []string{
-	"runtimes", "up", "down", "status", "runs", "run_delete", "changes", "plan", "graph", "ports", "port_inspect", "logs", "wait", "health",
+	"runtimes", "up", "down", "status", "resource_usage", "runs", "run_delete", "changes", "plan", "graph", "ports", "port_inspect", "logs", "wait", "health",
 	"action_list", "action_info", "action_result",
 	"doctor", "start", "stop", "restart", "action_run", "action_cancel", "logs_clear", "reload",
 }
@@ -59,6 +59,7 @@ func (s *Server) installTools() {
 			"confirm": map[string]any{"type": "boolean", "description": "Must be true after reviewing which runtime is named."},
 		}, "runtime"), global: (*Server).downTool},
 		{Name: "status", Description: "Return live status for selected services, including the structured cause of a state whose reason is not the state itself.", InputSchema: objectSchema(map[string]any{"selectors": selectorsProperty}), scoped: (*scope).statusTool},
+		resourceUsageDefinition(),
 		{Name: "runs", Description: "Return the bounded service and action run catalog with provenance and output retention state.", InputSchema: objectSchema(map[string]any{}), scoped: (*scope).runsTool},
 		{Name: "run_delete", Description: "Delete one completed absolute service or action run and its retained output after explicit confirmation.", InputSchema: objectSchema(map[string]any{
 			"target":  map[string]any{"type": "string", "description": "Exact service name or OWNER/ACTION target from runs."},

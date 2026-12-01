@@ -48,6 +48,7 @@ const (
 	ModeParamEdit
 	ModeParamForm
 	ModeDependencies
+	ModeResources
 	modeShutdownProgress
 )
 
@@ -339,6 +340,7 @@ type Model struct {
 	configMapOffset int
 	configMapView   configMapView
 	dependencyModal dependencyModal
+	resources       resourceView
 
 	followMode   bool
 	pinnedFollow bool
@@ -675,6 +677,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	switch msg := msg.(type) {
+	case resourceResultMsg:
+		return m, m.handleResourceResult(msg)
+	case resourceRefreshMsg:
+		if m.resourceMessageCurrent(msg.generation, msg.session, false) {
+			return m, m.queryResources(false)
+		}
+		return m, nil
 	case logCommandChangedMsg:
 		m.handleLogCommandChanged(msg)
 		return m, nil
@@ -692,6 +701,9 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		m.width, m.height, m.ready = msg.Width, msg.Height, true
+		if m.mode == ModeResources {
+			m.clampResourceTableViewport()
+		}
 		m.syncSearchInputWidth()
 		return m, m.scanFocusedPorts(false)
 	case tea.BlurMsg:
@@ -771,6 +783,9 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case shutdownAbortMsg:
 		return m.handleShutdownAbort(msg)
 	case shutdownResultMsg:
+		if m.shutdownProgress != nil && m.shutdownProgress.legacy {
+			m.shutdownErr = msg.err
+		}
 		if msg.chooseAfterClose {
 			return m.handleCloseAndChooseResult(msg.err)
 		}
@@ -840,9 +855,6 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case tickMsg:
-		if m.shutdownProgress != nil {
-			return m, m.pollServices()
-		}
 		m.expireToast()
 		if m.mode == ModeRuntimeLost {
 			// The current connection is dead: do not poll it, but keep the
@@ -851,6 +863,9 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Batch(m.pollServices(), m.refreshRuntimeListIfVisible())
 		}
 		m.refreshServices()
+		if m.shutdownProgress != nil {
+			return m, tea.Batch(m.pollServices(), m.scanFocusedPorts(false))
+		}
 		if requested, _ := m.app.ProjectExitRequested(); requested && !m.projectExitHandled {
 			if m.logSelection != nil && m.logSelection.active {
 				m.logSelection.disconnected = true

@@ -98,6 +98,7 @@ func (m *Manager) stopDetachedService(svc *Service) error {
 		m.wakeStatusMonitor(svc.Name)
 		return fmt.Errorf("stop detached service %q: %w", svc.Name, err)
 	}
+	svc.interruptedStart.Store(false)
 	svc.RecordExit(result.ExitCode, nil)
 	svc.SetPID(0)
 	svc.SetStatus(config.StatusStopped)
@@ -223,11 +224,18 @@ func (m *Manager) shutdownStopOrder() []string {
 			continue
 		}
 		if svc.Config.IsDetached() {
-			if !svc.CanStop() {
+			status := svc.Status()
+			// An interrupted detached start may have created a resource before
+			// its command was canceled. Honor the configured stop in that case.
+			mayHaveStarted := svc.Config.Lifecycle.Stop != nil &&
+				(status == config.StatusStarting || (status == config.StatusUnknown && svc.interruptedStart.Load()))
+			if !svc.CanStop() && !mayHaveStarted {
 				continue
 			}
 		} else if svc.Status() == config.StatusStopped && !svc.DesiredRunning() {
-			continue
+			if process, _ := svc.runtime(); process == nil {
+				continue
+			}
 		}
 		names = append(names, name)
 	}

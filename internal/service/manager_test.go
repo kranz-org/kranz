@@ -60,6 +60,12 @@ func TestDependencyGatedStartExposesAndClearsQueuedIntent(t *testing.T) {
 		t.Fatalf("gated start state: server=%s api=%s desired=%v", server.Status(), api.Status(), api.DesiredRunning())
 	}
 
+	for _, target := range manager.ResourceTargets() {
+		if target.Name == "api" && !target.DesiredRunning {
+			t.Fatal("resource sampler cannot see queued intent")
+		}
+	}
+
 	cancel()
 	select {
 	case err := <-result:
@@ -1487,5 +1493,53 @@ func TestStagedShutdownCanAbortAfterTheFinalServiceStops(t *testing.T) {
 	}
 	if err := manager.StartService("worker"); err != nil {
 		t.Fatalf("start after aborted finalization: %v", err)
+	}
+}
+
+func TestStagedShutdownStopsAnInterruptedDetachedStart(t *testing.T) {
+	dir := t.TempDir()
+	stopOnExit := true
+	cfg := config.Service{
+		Supervision: config.SupervisionDetached,
+		StopOnExit:  &stopOnExit,
+		Lifecycle: config.LifecycleConfig{
+			Start: &config.Action{Command: "touch created; while :; do sleep 0.1; done", Dir: dir, Shell: "/bin/sh"},
+			Stop:  &config.Action{Command: "rm created", Dir: dir, Shell: "/bin/sh"},
+		},
+	}
+	manager := NewManager(&config.Config{Services: map[string]config.Service{"worker": cfg}})
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(func() { _ = manager.Shutdown() })
+	defer cancel()
+	started := make(chan error, 1)
+	go func() { started <- manager.StartServicesContext(ctx, []string{"worker"}) }()
+	marker := filepath.Join(dir, "created")
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		if _, err := os.Stat(marker); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("detached start did not create the resource")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	if err := <-started; err == nil {
+		t.Fatal("interrupted lifecycle command succeeded")
+	}
+	worker, _ := manager.GetService("worker")
+	if worker.Status() != config.StatusUnknown {
+		t.Fatalf("status after interrupted start = %s", worker.Status())
+	}
+	if remaining := manager.ShutdownRemaining(); remaining != 1 {
+		t.Fatalf("remaining after interrupted start = %d", remaining)
+	}
+	aborted, err := manager.ShutdownInStages(func(int, bool) bool { return true })
+	if err != nil || aborted {
+		t.Fatalf("shutdown aborted = %v, error = %v", aborted, err)
+	}
+	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("detached resource survived shutdown: %v", err)
 	}
 }

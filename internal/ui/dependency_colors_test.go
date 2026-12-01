@@ -17,7 +17,7 @@ func TestDependencyGradientRotatesAroundGreenAccent(t *testing.T) {
 			}
 			baseHue, _, _ := base.Hsl()
 			for _, position := range []float64{-1, 0, 1} {
-				shade := dependencyAccentShade(accent, surface, position)
+				shade := accentShade(accent, surface, position, dependencyHueSpan)
 				color, err := colorful.Hex(shade)
 				if err != nil {
 					t.Fatal(err)
@@ -35,8 +35,8 @@ func TestDependencyGradientRotatesAroundGreenAccent(t *testing.T) {
 }
 
 func TestDependencyGradientKeepsGrayAccentGray(t *testing.T) {
-	warm := dependencyAccentShade("#ADADAD", "#202630", -1)
-	cool := dependencyAccentShade("#ADADAD", "#202630", 1)
+	warm := accentShade("#ADADAD", "#202630", -1, dependencyHueSpan)
+	cool := accentShade("#ADADAD", "#202630", 1, dependencyHueSpan)
 	for _, shade := range []string{warm, cool} {
 		color, err := colorful.Hex(shade)
 		if err != nil {
@@ -55,7 +55,7 @@ func TestDependencyGradientStaysNearDefaultCyan(t *testing.T) {
 	const accent = "#38BDF8"
 	const surface = "#202630"
 	for _, position := range []float64{-1, 0, 1} {
-		shade, err := colorful.Hex(dependencyAccentShade(accent, surface, position))
+		shade, err := colorful.Hex(accentShade(accent, surface, position, dependencyHueSpan))
 		if err != nil {
 			t.Fatal(err)
 		}

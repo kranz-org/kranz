@@ -1,6 +1,6 @@
 //go:build linux
 
-package runtime
+package processid
 
 import (
 	"fmt"
@@ -16,6 +16,11 @@ func linuxProcessFields(pid int) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	return ParseLinuxStatFields(pid, data)
+}
+
+// ParseLinuxStatFields returns the fields after the PID and command name.
+func ParseLinuxStatFields(pid int, data []byte) ([]string, error) {
 	end := strings.LastIndex(string(data), ") ")
 	if end < 0 {
 		return nil, fmt.Errorf("invalid proc stat for %d", pid)
@@ -27,7 +32,7 @@ func linuxProcessFields(pid int) ([]string, error) {
 	return fields, nil
 }
 
-func processIdentity(pid int) (int, string, error) {
+func Identity(pid int) (int, string, error) {
 	fields, err := linuxProcessFields(pid)
 	if err != nil {
 		return 0, "", err
@@ -43,7 +48,7 @@ func processIdentity(pid int) (int, string, error) {
 	return pgid, fmt.Sprintf("linux-proc-start:%d", start), nil
 }
 
-func processParent(pid int) (int, error) {
+func Parent(pid int) (int, error) {
 	fields, err := linuxProcessFields(pid)
 	if err != nil {
 		return 0, err
@@ -51,7 +56,7 @@ func processParent(pid int) (int, error) {
 	return strconv.Atoi(fields[1])
 }
 
-func processStartedAt(pid int) (time.Time, error) {
+func StartedAt(pid int) (time.Time, error) {
 	fields, err := linuxProcessFields(pid)
 	if err != nil {
 		return time.Time{}, err

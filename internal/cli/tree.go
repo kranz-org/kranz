@@ -205,6 +205,16 @@ func DefaultTree() *Command {
 		{Name: "down", Summary: "stop a project runtime", Usage: "kranz down [--force]", Options: []Option{
 			{Flags: "--force", Summary: "discard a runtime that no longer answers its socket"},
 		}},
+		{Name: "top", Summary: "show a snapshot of CPU and memory usage", Usage: "kranz top [SERVICE | --supervisor] [--all] [--group runtime] [--window D]\n  [--refresh 1s|2s|5s|10s] [--sort FIELD] [--order asc|desc] [--live]", Options: []Option{
+			{Flags: "--all", Summary: "rank services across local runtimes"},
+			{Flags: "--supervisor", Summary: "show the supervisor process for the selected runtime"},
+			{Flags: "--group runtime", Summary: "rank runtime totals", Values: []string{"runtime"}},
+			{Flags: "--window D", Summary: "history window from 1s to 24h. Defaults to now"},
+			{Flags: "--refresh D", Summary: "time between live updates. Defaults to 1s", Values: []string{"1s", "2s", "5s", "10s"}},
+			{Flags: "--sort FIELD", Summary: "rank by a metric such as cpu, rss, cpu-peak, or rss-peak"},
+			{Flags: "--order ORDER", Summary: "rank ascending or descending. Defaults to desc", Values: []string{"asc", "desc"}},
+			{Flags: "--live", Summary: "refresh the text table until Ctrl+C"},
+		}},
 		{Name: "attach", Summary: "open the TUI for an active runtime"},
 		{Name: "mcp", Summary: "serve project runtimes over MCP stdio; global -C/-p pin it to one", Usage: "kranz mcp"},
 		{Name: "logs", Summary: "show and clear logs", Default: "show", Children: []*Command{

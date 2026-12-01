@@ -225,6 +225,12 @@ func execute(args []string, stdout, stderr io.Writer) int {
 	if invocation.Command() == "ps" {
 		return runPS(invocation.Globals, invocation.Args, stdout, stderr)
 	}
+	if invocation.Command() == "top" {
+		if err := runTop(invocation.Globals, invocation.Args, stdout); err != nil {
+			return kranzcli.WriteError(stdout, stderr, invocation.Globals.Output, err)
+		}
+		return 0
+	}
 	if invocation.Command() == "clients" {
 		return runClients(invocation.Globals, invocation.Args, stdout, stderr)
 	}

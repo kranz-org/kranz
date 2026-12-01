@@ -208,6 +208,9 @@ func (m *Manager) startDetachedService(ctx context.Context, svc *Service) error 
 		}
 		svc.RecordExit(result.ExitCode, resultErr)
 		svc.SetDesiredRunning(false)
+		if ctx.Err() != nil {
+			svc.interruptedStart.Store(true)
+		}
 		// A detached start can mutate external state before failing, timing out,
 		// or being canceled. Never claim it is stopped without observing that.
 		svc.SetStatus(config.StatusUnknown)

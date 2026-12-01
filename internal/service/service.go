@@ -44,6 +44,7 @@ type Service struct {
 	detectedPorts       []int
 	desiredRunning      atomic.Bool
 	statusObserved      atomic.Bool
+	interruptedStart    atomic.Bool
 }
 
 type servicePortPolicy struct {

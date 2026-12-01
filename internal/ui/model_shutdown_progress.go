@@ -3,9 +3,11 @@ package ui
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/kranz-org/kranz/internal/app"
 	"github.com/kranz-org/kranz/internal/config"
@@ -13,13 +15,16 @@ import (
 
 const (
 	shutdownProgressInterval = 150 * time.Millisecond
-	shutdownBackgroundLabel  = "[q] Quit TUI · keep stopping"
+	shutdownBackgroundLabel  = "[q] Quit TUI and keep stopping"
 	shutdownAbortLabel       = "[a] Cancel shutdown"
+	shutdownHideLabel        = "[Esc] Hide"
 )
 
 type shutdownProgressView struct {
 	controller   app.ShutdownController
-	background   string
+	hidden       bool
+	legacy       bool
+	preparing    bool
 	accepted     bool
 	known        bool
 	remaining    int
@@ -44,18 +49,10 @@ func (m *Model) beginShutdownProgress(controller app.ShutdownController) (tea.Mo
 	m.abortAllOperations()
 	m.operationID++
 	m.logSelection = nil
-	state := &shutdownProgressView{controller: controller}
-	if m.ready {
-		state.background = m.renderMainView()
-	}
-	m.shutdownProgress = state
+	m.shutdownProgress = &shutdownProgressView{controller: controller}
 	m.exiting = true
 	m.mode = ModeNormal
-	stopped := m.stopLogCommands()
-	return m, func() tea.Msg {
-		waitStoppedLogCommands(stopped)
-		return shutdownStartedMsg{err: controller.StartShutdown()}
-	}
+	return m, func() tea.Msg { return shutdownStartedMsg{err: controller.StartShutdown()} }
 }
 
 func (m *Model) handleShutdownStarted(msg shutdownStartedMsg) (tea.Model, tea.Cmd) {
@@ -64,8 +61,15 @@ func (m *Model) handleShutdownStarted(msg shutdownStartedMsg) (tea.Model, tea.Cm
 		return m, nil
 	}
 	if errors.Is(msg.err, app.ErrShutdownProgressUnsupported) {
-		m.shutdownProgress = nil
-		return m.beginLegacyShutdown()
+		if state.intent == "a" {
+			return m.endShutdownProgress("", config.LogInfo)
+		}
+		state.legacy = true
+		state.intent = ""
+		m.detachOnExit = true
+		application := m.app
+		shutdown := func() tea.Msg { return shutdownResultMsg{err: application.Shutdown()} }
+		return m, tea.Batch(shutdown, pollLegacyShutdownProgress(application))
 	}
 	if msg.err != nil {
 		return m.endShutdownProgress(msg.err.Error(), config.LogError)
@@ -87,6 +91,13 @@ func pollShutdownProgress(controller app.ShutdownController) tea.Cmd {
 	return tea.Tick(shutdownProgressInterval, func(time.Time) tea.Msg {
 		progress, err := controller.ShutdownProgress()
 		return shutdownProgressMsg{progress: progress, err: err}
+	})
+}
+
+func pollLegacyShutdownProgress(application app.API) tea.Cmd {
+	return tea.Tick(shutdownProgressInterval, func(time.Time) tea.Msg {
+		plan := application.ShutdownPlan()
+		return shutdownProgressMsg{progress: app.ShutdownProgress{Remaining: len(plan.Managed) + len(plan.DetachedStop)}}
 	})
 }
 
@@ -114,7 +125,7 @@ func (m *Model) handleShutdownProgress(msg shutdownProgressMsg) (tea.Model, tea.
 		case msg.progress.Aborted && msg.progress.Error != "":
 			return m.endShutdownProgress("Shutdown cancelled after a stop failed: "+readableLog(msg.progress.Error), config.LogWarn)
 		case msg.progress.Aborted:
-			return m.endShutdownProgress("Shutdown cancelled", config.LogInfo)
+			return m.endShutdownProgress("", config.LogInfo)
 		case msg.progress.Error != "":
 			return m.endShutdownProgress(msg.progress.Error, config.LogError)
 		default:
@@ -122,7 +133,11 @@ func (m *Model) handleShutdownProgress(msg shutdownProgressMsg) (tea.Model, tea.
 		}
 	}
 	state.known = true
+	state.preparing = msg.progress.Preparing
 	state.remaining = msg.progress.Remaining
+	if state.legacy {
+		return m, pollLegacyShutdownProgress(m.app)
+	}
 	return m, pollShutdownProgress(state.controller)
 }
 
@@ -149,7 +164,9 @@ func (m *Model) endShutdownProgress(message string, level config.LogLevel) (tea.
 	if level == config.LogError {
 		message = "Shutdown failed: " + readableLog(message)
 	}
-	m.addNotification("system", message, level)
+	if message != "" {
+		m.addNotification("system", message, level)
+	}
 	if m.rpcClient != nil {
 		select {
 		case <-m.rpcClient.Done():
@@ -163,7 +180,11 @@ func (m *Model) endShutdownProgress(message string, level config.LogLevel) (tea.
 
 func (m *Model) handleShutdownProgressKey(value string) (tea.Model, tea.Cmd) {
 	state := m.shutdownProgress
-	if state.intent != "" {
+	if value == "esc" {
+		state.hidden = true
+		return m, nil
+	}
+	if state.legacy || state.intent != "" {
 		return m, nil
 	}
 	switch value {
@@ -173,7 +194,7 @@ func (m *Model) handleShutdownProgressKey(value string) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		}
 	case "a", "A":
-		if state.known && state.remaining == 0 {
+		if state.known && !state.preparing && state.remaining == 0 {
 			return m, nil
 		}
 		state.intent = "a"
@@ -185,11 +206,13 @@ func (m *Model) handleShutdownProgressKey(value string) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) handleShutdownProgressMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
-	if msg.Action != tea.MouseActionPress || msg.Button != tea.MouseButtonLeft || m.shutdownProgress.intent != "" {
+	if msg.Action != tea.MouseActionPress || msg.Button != tea.MouseButtonLeft {
 		return m, nil
 	}
 	rendered := m.View()
 	switch {
+	case renderedTextHit(rendered, msg.X, msg.Y, shutdownHideLabel):
+		return m.handleShutdownProgressKey("esc")
 	case renderedTextHit(rendered, msg.X, msg.Y, shutdownBackgroundLabel):
 		return m.handleShutdownProgressKey("q")
 	case renderedTextHit(rendered, msg.X, msg.Y, shutdownAbortLabel):
@@ -201,8 +224,13 @@ func (m *Model) handleShutdownProgressMouse(msg tea.MouseMsg) (tea.Model, tea.Cm
 
 func (m *Model) renderShutdownProgress() string {
 	state := m.shutdownProgress
+	if state.intent == "a" {
+		return m.renderMainView()
+	}
 	detail := "Preparing to stop services…"
-	if state.known {
+	if state.preparing {
+		detail = "Waiting for service starts to settle…"
+	} else if state.known {
 		switch state.remaining {
 		case 0:
 			detail = "Finishing shutdown…"
@@ -215,16 +243,22 @@ func (m *Model) renderShutdownProgress() string {
 	body := []string{detail}
 	var actions []string
 	switch state.intent {
-	case "a":
-		body = append(body, "Cancelling after the current stop…")
 	case "q":
 		body = append(body, "Leaving once the runtime accepts shutdown…")
 	default:
-		actions = []string{shutdownBackgroundLabel}
-		if !state.known || state.remaining > 0 {
-			actions = append(actions, shutdownAbortLabel)
+		if !state.legacy {
+			actions = []string{shutdownBackgroundLabel}
+			if state.preparing || !state.known || state.remaining > 0 {
+				actions = append(actions, shutdownAbortLabel)
+			}
 		}
 	}
+	if state.hidden {
+		status := append(body, actions...)
+		footer := ansi.Truncate(strings.Join(status, "  "), m.width, "…")
+		return m.renderDashboard(renderModalShortcuts(footer, ContextBarStyle))
+	}
+	actions = append(actions, shutdownHideLabel)
 	content := m.renderConfirmationModal("Stopping services", body, actions...)
-	return m.placeOverlayOver(content, state.background)
+	return m.placeOverlay(content)
 }

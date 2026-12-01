@@ -57,6 +57,7 @@ type helloResponse struct {
 	ProtocolMax    int    `json:"protocol_max"`
 	ServerVersion  string `json:"server_version"`
 	AgreedProtocol int    `json:"agreed_protocol"`
+	ResourceUsage  bool   `json:"resource_usage,omitempty"`
 }
 
 // errorKind distinguishes the one error shape a client must reconstruct as a

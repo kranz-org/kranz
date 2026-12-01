@@ -3,11 +3,13 @@ package ui
 import (
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/kranz-org/kranz/internal/app"
+	"github.com/kranz-org/kranz/internal/config"
 )
 
 type shutdownControllerStub struct {
@@ -57,13 +59,26 @@ func TestShutdownProgressCancelsAndReturnsToDashboard(t *testing.T) {
 			t.Fatalf("progress did not render %q", want)
 		}
 	}
+	if strings.Contains(ansi.Strip(model.renderHeader()), "Shutting down…") {
+		t.Fatal("shutdown status appeared while the modal was open")
+	}
 	_, command := model.handleKeyMsg(keyMessage("esc"))
-	if command != nil || model.shutdownProgress == nil {
-		t.Fatal("Esc dismissed shutdown progress")
+	if command != nil || model.shutdownProgress == nil || !model.shutdownProgress.hidden {
+		t.Fatal("Esc did not hide the shutdown modal while keeping the operation active")
+	}
+	if frame := ansi.Strip(model.View()); strings.Contains(frame, "Stopping services") || !strings.Contains(frame, "1 service left to stop") {
+		t.Fatal("hidden progress did not move to the dashboard footer")
+	}
+	header, _, _ := strings.Cut(ansi.Strip(model.View()), "\n")
+	if !strings.Contains(header, model.cfg.Project+"   Shutting down…") {
+		t.Fatal("shutdown status did not appear next to the project name")
 	}
 	abort := clickRenderedText(t, model, shutdownAbortLabel)
+	if strings.Contains(ansi.Strip(model.renderHeader()), "Shutting down…") {
+		t.Fatal("the header still indicated shutdown after cancellation")
+	}
 	abortResult := abort()
-	if stub.abortCalls != 1 || !strings.Contains(ansi.Strip(model.View()), "Cancelling after the current stop") {
+	if stub.abortCalls != 1 || model.shutdownProgress.intent != "a" {
 		t.Fatal("cancel did not wait for the runtime to finish its current stop")
 	}
 	_, _ = model.update(shutdownProgressMsg{progress: app.ShutdownProgress{Done: true, Aborted: true}})
@@ -82,6 +97,25 @@ func TestShutdownProgressCancelsAndReturnsToDashboard(t *testing.T) {
 	_, _ = model.handleKeyMsg(keyMessage("q"))
 	if model.mode != ModeConfirmQuit {
 		t.Fatal("dashboard ignored the next quit")
+	}
+}
+
+func TestShutdownProgressAbortImmediatelyHidesTheModal(t *testing.T) {
+	model, stub := newShutdownProgressModel(t)
+	_, start := model.handleKeyMsg(keyMessage("enter"))
+	_, _ = model.update(start())
+	_, _ = model.update(shutdownProgressMsg{progress: app.ShutdownProgress{Remaining: 1}})
+	if frame := ansi.Strip(model.View()); !strings.Contains(frame, "[q] Quit TUI and keep stopping") {
+		t.Fatal("shutdown modal is missing the background exit label")
+	}
+
+	_, abort := model.handleKeyMsg(keyMessage("a"))
+	if abort == nil || model.renderShutdownProgress() != model.renderMainView() {
+		t.Fatal("abort did not immediately restore the dashboard without a progress message")
+	}
+	_, _ = model.update(abort())
+	if stub.abortCalls != 1 {
+		t.Fatal("abort did not cancel shutdown on the runtime")
 	}
 }
 
@@ -107,6 +141,46 @@ func TestShutdownProgressCanQuitBeforeFirstPoll(t *testing.T) {
 	}
 }
 
+func TestShutdownProgressKeepsDashboardAndLogsLive(t *testing.T) {
+	model, _ := newShutdownProgressModel(t)
+	defer model.Shutdown()
+	model.width, model.height = 120, 32
+	model.cfg.UI.Logs = &config.LogCommandConfig{Command: `while IFS= read -r line; do printf '%s\n' "$line" | tr '[:lower:]' '[:upper:]'; done`}
+	model.app.SetServiceStatusForTest("api", config.StatusStarting)
+	model.app.AppendLogForTest("api", "initial output")
+	model.app.SetServiceStatusForTest("api", config.StatusRunning)
+	model.refreshServices()
+	waitForLogOutput(t, model, "INITIAL OUTPUT")
+	processor := model.logCommands[logSlotMain]
+
+	_, start := model.handleKeyMsg(keyMessage("enter"))
+	_, _ = model.Update(start())
+	before := model.View()
+	model.app.SetServiceStatusForTest("api", config.StatusStopping)
+	model.app.AppendLogForTest("api", "stopping output")
+	_, _ = model.Update(tickMsg(time.Now()))
+	if model.FocusedService().State.Status != config.StatusStopping || model.View() == before {
+		t.Fatal("service updates did not reach the dashboard beneath the modal")
+	}
+	if model.logCommands[logSlotMain] != processor {
+		t.Fatal("shutdown replaced the active log processor")
+	}
+	waitForLogOutput(t, model, "STOPPING OUTPUT")
+
+	_, _ = model.handleKeyMsg(keyMessage("esc"))
+	model.app.AppendLogForTest("api", "final output")
+	model.app.SetServiceStatusForTest("api", config.StatusStopped)
+	_, _ = model.Update(tickMsg(time.Now()))
+	if model.FocusedService().State.Status != config.StatusStopped {
+		t.Fatal("service details stayed stale after hiding the modal")
+	}
+	waitForLogOutput(t, model, "FINAL OUTPUT")
+	frame := ansi.Strip(model.View())
+	if strings.Contains(frame, "Stopping services") || !strings.Contains(frame, "FINAL OUTPUT") {
+		t.Fatal("the dashboard did not render live logs after hiding the modal")
+	}
+}
+
 func TestShutdownProgressFallsBackForAnOlderRuntime(t *testing.T) {
 	model, stub := newShutdownProgressModel(t)
 	stub.startErr = app.ErrShutdownProgressUnsupported
@@ -115,7 +189,14 @@ func TestShutdownProgressFallsBackForAnOlderRuntime(t *testing.T) {
 	if legacy == nil {
 		t.Fatal("expected legacy shutdown")
 	}
-	result, ok := legacy().(shutdownResultMsg)
+	commands, ok := legacy().(tea.BatchMsg)
+	if !ok || len(commands) != 2 || !model.shutdownProgress.legacy {
+		t.Fatal("legacy shutdown did not retain the progress modal")
+	}
+	if _, command := model.handleKeyMsg(keyMessage("q")); command != nil {
+		t.Fatal("legacy shutdown offered background exit")
+	}
+	result, ok := commands[0]().(shutdownResultMsg)
 	if !ok || result.err != nil || stub.legacyCalls != 1 {
 		t.Fatalf("unexpected legacy shutdown result: %#v", result)
 	}

@@ -238,10 +238,11 @@ type ShutdownPlan struct {
 	DetachedKeep []string
 }
 
-// ShutdownProgress describes a supervisor-owned shutdown. Remaining includes
-// the service currently stopping. Done becomes true after the shutdown has
-// completed, aborted, or failed.
+// ShutdownProgress describes a supervisor-owned shutdown. Preparing means an
+// earlier lifecycle operation is still settling. Remaining then includes the
+// service currently stopping. Done means shutdown completed, aborted, or failed.
 type ShutdownProgress struct {
+	Preparing bool
 	Remaining int
 	Done      bool
 	Aborted   bool

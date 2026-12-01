@@ -45,6 +45,7 @@ type KeyMap struct {
 	Help          key.Binding
 	ConfigMap     key.Binding
 	Dependencies  key.Binding
+	Resources     key.Binding
 	ClearSearch   key.Binding
 	Kill          key.Binding
 	Skip          key.Binding
@@ -202,6 +203,7 @@ func DefaultKeyMap() KeyMap {
 			key.WithKeys("m"),
 			key.WithHelp("m", "configuration map"),
 		),
+		Resources: key.NewBinding(key.WithKeys("ctrl+p"), key.WithHelp("Ctrl+P", "resource monitor")),
 		Dependencies: key.NewBinding(
 			key.WithKeys("g"),
 			key.WithHelp("g", "dependency graph and operation plan"),
