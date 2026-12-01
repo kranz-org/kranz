@@ -1,24 +1,119 @@
 {
-  "version": "0.16.4",
-  "generator": "VHS 0.11.0",
-  "dimensions": "1000x620",
+  "version": "0.20.0",
+  "generator": "VHS 0.12.1",
   "assets": [
     {
       "file": "action-parameters.gif",
       "source": "tapes/action-parameters.tape",
-      "subject": "TUI typed parameter editing, preview, confirmation, and execution"
+      "subject": "Typed action parameters and execution"
+    },
+    {
+      "file": "actions.gif",
+      "source": "tapes/actions.tape",
+      "subject": "Action runs and retained history"
+    },
+    {
+      "file": "appearance.gif",
+      "source": "tapes/appearance.tape",
+      "subject": "Live theme preview"
+    },
+    {
+      "file": "cli-workflow.gif",
+      "source": "tapes/cli-workflow.tape",
+      "subject": "CLI status, planning, restart and logs"
     },
     {
       "file": "command-parameters.gif",
       "source": "tapes/command-parameters.tape",
-      "subject": "CLI parameter schema inspection and typed invocation"
+      "subject": "CLI action parameters"
+    },
+    {
+      "file": "config-composition.gif",
+      "source": "tapes/config-composition.tape",
+      "subject": "Configuration composition map"
+    },
+    {
+      "file": "dependencies.gif",
+      "source": "tapes/dependencies.tape",
+      "subject": "Service dependencies"
+    },
+    {
+      "file": "dependency-viewer.gif",
+      "source": "tapes/dependency-viewer.tape",
+      "subject": "Dependency graph and operation plan"
+    },
+    {
+      "file": "interactive-action.gif",
+      "source": "tapes/interactive-action.tape",
+      "subject": "Interactive action"
     },
     {
       "file": "kranz-demo.gif",
       "source": "tapes/kranz-demo.tape",
-      "subject": "v0.16.4 hero with parameters and two dark runtimes",
-      "accents": ["#7DCFFF", "#FF9E64"]
+      "subject": "Action parameters and runtime switching"
+    },
+    {
+      "file": "lifecycle.gif",
+      "source": "tapes/lifecycle.tape",
+      "subject": "Service lifecycle"
+    },
+    {
+      "file": "log-search.gif",
+      "source": "tapes/log-search.tape",
+      "subject": "Log search"
+    },
+    {
+      "file": "mcp-shared-runtime.gif",
+      "source": "tapes/mcp-shared-runtime.tape",
+      "subject": "Shared runtime and MCP client"
+    },
+    {
+      "file": "prerequisites.gif",
+      "source": "tapes/prerequisites.tape",
+      "subject": "Service prerequisites"
+    },
+    {
+      "file": "procfile-quickstart.gif",
+      "source": "tapes/procfile-quickstart.tape",
+      "subject": "Procfile quickstart"
+    },
+    {
+      "file": "resource-monitor.gif",
+      "source": "tapes/resource-monitor.tape",
+      "subject": "Live resource monitoring"
+    },
+    {
+      "file": "runtime-ports.gif",
+      "source": "tapes/runtime-ports.tape",
+      "subject": "Runtime port discovery"
+    },
+    {
+      "file": "shutdown-progress.gif",
+      "source": "tapes/shutdown-progress.tape",
+      "subject": "Shutdown progress"
     }
   ],
-  "provenance": "Recorded from synthetic checked-in examples with a release-stamped local binary. Setup and cleanup are hidden; no credentials, user paths, runtime identifiers, or terminal history are displayed."
+  "screenshots": [
+    {
+      "file": "tui-overview.png",
+      "source": "log-search.gif",
+      "subject": "Service tree, details and logs"
+    },
+    {
+      "file": "tui-resource-monitor.png",
+      "source": "resource-monitor.gif",
+      "subject": "Live CPU and memory detail"
+    },
+    {
+      "file": "tui-dependency-viewer.png",
+      "source": "dependency-viewer.gif",
+      "subject": "Dependency graph"
+    },
+    {
+      "file": "tui-shutdown-progress.png",
+      "source": "shutdown-progress.gif",
+      "subject": "Shutdown progress dialog"
+    }
+  ],
+  "provenance": "Recorded from checked-in synthetic examples with a release-stamped local build and isolated user and runtime directories. PNGs are unmodified frames from the GIF recordings."
 }

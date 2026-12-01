@@ -27,7 +27,7 @@ terminal tabs, alongside Docker Compose when containers remain the right home
 for infrastructure.
 
 <p align="center">
-  <img src="docs/assets/kranz-demo.gif" alt="Kranz v0.16.4 editing a parameterized action and switching between two dark runtimes with distinct accents">
+  <img src="docs/assets/kranz-demo.gif" alt="Kranz editing a parameterized action and switching between runtimes with distinct accents">
 </p>
 
 ## TUI, CLI, and MCP
@@ -35,7 +35,7 @@ for infrastructure.
 Kranz exposes each runtime through three views:
 
 - **TUI** — the keyboard-first operator view for services, details, logs,
-  lifecycle plans, actions, health history, and notifications;
+  resource usage, lifecycle plans, actions, health history, and notifications;
 - **CLI** — the terminal and scripting view, including stable JSON results;
 - **MCP** — the coding-agent view over the same application operations.
 
@@ -51,8 +51,9 @@ the TUI, CLI, and MCP.
 ### Coding agents join your live runtimes
 
 Kranz MCP gives a coding agent the same services, actions, readiness, ports,
-bounded logs, and numbered run history visible in the TUI. It attaches to the
-existing runtimes instead of starting a second development stack.
+CPU and memory samples, bounded logs, and numbered run history visible in the
+TUI. It attaches to the existing runtimes instead of starting a second
+development stack.
 
 - **Shared runtimes** — TUI, CLI, and MCP converge on the supervisor of the
   project addressed by each call.
@@ -118,6 +119,7 @@ kranz init --from Procfile
 kranz config check
 kranz up -d
 kranz status
+kranz top
 kranz logs api --tail 20
 kranz runs api
 kranz logs api --run -1
@@ -134,6 +136,8 @@ for every command, option, output contract, and exit code.
 ## What it handles
 
 - Dependency-aware startup and reverse-order shutdown
+- [Shutdown progress](docs/examples/shutdown-progress.md) with cancellation
+  between service stops and the option to finish in the background
 - TUI dependency graph and operation steps with in-place start, stop, and
   restart controls
 - HTTP, TCP, and command readiness/liveness checks
@@ -143,6 +147,8 @@ for every command, option, output contract, and exit code.
 - Typed action parameters shared by TUI, CLI, MCP, and prerequisites
 - Prerequisites that must succeed before a service starts
 - Runtime port discovery and ownership-aware conflict handling
+- [CPU and memory monitoring](docs/examples/resource-monitor.md) with service
+  history and per-process metrics through the TUI, CLI, and MCP
 - Searchable, pinnable, timestamped logs in a keyboard and mouse TUI;
   selection controls share the footer with right-aligned action status,
   and clearing a selection keeps the position reached while scrolling

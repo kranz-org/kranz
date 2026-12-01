@@ -1,0 +1,26 @@
+project: Shutdown Progress Lab
+
+defaults:
+  shell: /bin/sh
+
+services:
+  api:
+    description: Waits for in-flight work before stopping.
+    depends_on: [store]
+    detect_ports: false
+    shutdown:
+      timeout: 8s
+    command: |
+      trap 'echo "Draining requests"; sleep 4; echo "API stopped"; exit 0' TERM
+      echo "API ready"
+      while :; do sleep 1; done
+
+  store:
+    description: Flushes pending writes before stopping.
+    detect_ports: false
+    shutdown:
+      timeout: 8s
+    command: |
+      trap 'echo "Flushing writes"; sleep 5; echo "Store stopped"; exit 0' TERM
+      echo "Store ready"
+      while :; do sleep 1; done

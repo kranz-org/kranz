@@ -367,6 +367,29 @@ several rows when each was given a distinct runtime name with `-p`. `--output
 json` still carries the launch `mode`, `services`, `running`, and `clients`
 counts for scripts that want them.
 
+### CPU and memory
+
+```bash
+kranz top
+kranz top worker --live --refresh 2s
+kranz top --supervisor --window 10m --output json
+kranz top --all --group runtime --window 10m
+```
+
+`top` reads a snapshot of the supervisor's existing samples. Use `--live` for
+a text view that refreshes until `Ctrl+C`. The refresh interval defaults to
+`1s` and also accepts `2s`, `5s`, and `10s`.
+
+Pass a service name or an unambiguous tag to focus on one service, or
+`--supervisor` for the supervisor's own process. Use `-p NAME` to address one
+named runtime, or `--all` to read all visible runtimes. The JSON output for a
+focused query includes chart history and current per-process metrics when
+available. Set `--window` to a duration from `1s` to `24h` for averages and
+peaks. For example, use `--sort rss-peak` to rank by peak resident memory.
+
+Try these options against the [resource monitor
+example](../examples/resource-monitor).
+
 ### Serving runtimes to a coding agent
 
 ```bash

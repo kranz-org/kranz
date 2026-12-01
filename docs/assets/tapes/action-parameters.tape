@@ -1,9 +1,9 @@
-# Regenerate from the repository root with a release-stamped binary in ./bin:
-#   make build VERSION=v0.16.0 && vhs docs/assets/tapes/action-parameters.tape
-# Pin VHS 0.11.0 until upstream 0.12.0's cancelled-render regression is fixed.
+# Build first: make build BIN_DIR=bin/docs-demo VERSION=0.20.0
+# Regenerate from the repository root: vhs docs/assets/tapes/action-parameters.tape
 Output docs/assets/action-parameters.gif
 
 Set Shell "bash"
+Set Framerate 12
 Set FontSize 15
 Set Width 1000
 Set Height 620
@@ -11,22 +11,22 @@ Set Padding 16
 Set LineHeight 1.2
 Set TypingSpeed 25ms
 
+Set TypingSpeed 1ms
 Hide
-Type "DEMO_ROOT=/tmp/kranz-action-parameters-demo"
+Type "DEMO_ROOT=$(mktemp -d /tmp/kranz-demo.XXXXXX); DEMO_ROOT=$(cd $DEMO_ROOT && pwd -P)"
 Enter
-Type `bin/kranz -C "$DEMO_ROOT" down >/dev/null 2>&1 || true`
+Type `mkdir -p "$DEMO_ROOT/project" "$DEMO_ROOT/user" "$DEMO_ROOT/tmp"`
 Enter
-Type `rm -rf "$DEMO_ROOT" && mkdir -p "$DEMO_ROOT"`
+Type `cp examples/action-parameters/kranz.yaml examples/action-parameters/seed.sh "$DEMO_ROOT/project/"`
 Enter
-Type `cp examples/action-parameters/kranz.yaml examples/action-parameters/seed.sh "$DEMO_ROOT/"`
+Type `printf '\nui:\n  theme: tokyo-night\n  accent: "#7DCFFF"\n  background: theme\n  color_mode: dark\n' >> "$DEMO_ROOT/project/kranz.yaml"`
 Enter
-Type `printf '\nui:\n  theme: tokyo-night\n  accent: "#7DCFFF"\n  background: theme\n  color_mode: dark\n' >> "$DEMO_ROOT/kranz.yaml"`
+Type `chmod +x "$DEMO_ROOT/project/seed.sh" && export HOME="$DEMO_ROOT/user" XDG_CONFIG_HOME="$DEMO_ROOT/user" TMPDIR="$DEMO_ROOT/tmp" PATH="$PWD/bin/docs-demo:$PATH" TERM=xterm-256color COLORTERM=truecolor FORCE_COLOR=1 && unset NO_COLOR`
 Enter
-Type `chmod +x "$DEMO_ROOT/seed.sh" && export PATH="$PWD/bin:$PATH" TERM=xterm-256color COLORTERM=truecolor FORCE_COLOR=1 && unset NO_COLOR`
-Enter
-Type `kranz -C "$DEMO_ROOT" up -d >/dev/null && cd "$DEMO_ROOT"; clear`
+Type `kranz -C "$DEMO_ROOT/project" up -d >/dev/null && cd "$DEMO_ROOT/project"; clear`
 Enter
 Sleep 1s
+Set TypingSpeed 18ms
 Show
 
 Type "kranz"
@@ -74,7 +74,7 @@ Type "q"
 Sleep 500ms
 Type "d"
 Sleep 500ms
-Type `kranz -C "$DEMO_ROOT" down >/dev/null 2>&1 || true`
+Type `kranz -C "$DEMO_ROOT/project" down >/dev/null 2>&1 || true`
 Enter
 Type "cd /tmp"
 Enter

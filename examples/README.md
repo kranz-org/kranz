@@ -148,6 +148,18 @@ The lab shows detected-only, matching, stale, dynamic, child-process, cycling,
 and multi-port scenarios, plus safe service and project actions. See its README
 for the fixed and dynamically selected localhost port ranges.
 
+## Resource monitor lab
+
+The [resource monitor example](resource-monitor/README.md) runs two CPU workers
+within one service and a memory worker whose RSS changes over time. It also has
+an observe-only detached service to demonstrate partial runtime totals.
+
+## Shutdown progress lab
+
+The [shutdown progress example](shutdown-progress/README.md) uses two services
+with slow graceful stops. Watch shutdown count down, cancel between services,
+or quit the TUI and let the supervisor finish.
+
 ## Reference configuration
 
 `examples/reference/kranz.yaml` is not meant to be run: it is the annotated

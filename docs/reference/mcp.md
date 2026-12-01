@@ -82,7 +82,7 @@ follow a user who moves to another project mid-session. That case lands on
 
 Observation tools are `runtimes`, `status`, `changes`, `plan`, `graph`, `ports`,
 `port_inspect`, `logs`, `wait`, `health`, `doctor`, `action_list`,
-`action_info`, and `action_result`. Mutations are explicit: `start`, `stop`,
+`action_info`, `action_result`, and `resource_usage`. Mutations are explicit: `start`, `stop`,
 `restart`, `action_run`, `action_cancel`, `run_delete`, `logs_clear`, and `reload`. `run_delete`
 accepts one absolute target and run number, refuses active runs, and requires
 `confirm: true` before removing the completed summary and retained output. There is
@@ -90,6 +90,18 @@ no toggle or generic application-method dispatcher.
 
 Every tool declares an `outputSchema` for the result envelope, and returns the
 envelope as `structuredContent` as well as JSON text.
+
+`resource_usage` reads existing CPU and memory samples. Use
+`{"service":"worker","detail":true}` for service history and current process
+metrics, or `{"supervisor":true,"window":"10m"}` for the supervisor's own
+process. Pass `runtime` to address another runtime, or use
+`{"all":true,"group_by":"runtime"}` for totals across visible runtimes. A pinned
+MCP server limits the query to its configured runtime.
+
+Use a historical `window` between `1s` and `24h` to get averages, peaks, and
+metric coverage. Sort with fields such as `cpu-avg` or `rss-peak`. Set `order`
+to `asc` or `desc` and use `limit` to cap the number of rows after sorting.
+Try a query against the [resource monitor example](../examples/resource-monitor).
 
 `action_info` returns each parameter's control, values, default, and the limits
 a value has to satisfy, plus a `params_schema` JSON Schema fragment. `action_list` marks actions with

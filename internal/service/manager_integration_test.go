@@ -41,6 +41,7 @@ func TestManagerRestartAndShutdownReleasePort(t *testing.T) {
 	}
 
 	manager := NewManager(cfg)
+	t.Cleanup(func() { _ = manager.Shutdown() })
 	if err := manager.StartService("api"); err != nil {
 		t.Fatalf("StartService() error = %v", err)
 	}
@@ -148,14 +149,17 @@ func reservePort(t *testing.T) int {
 
 func waitForPort(t *testing.T, portNumber int, occupied bool) {
 	t.Helper()
+	address := net.JoinHostPort("127.0.0.1", strconv.Itoa(portNumber))
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		listener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", portNumber))
-		isOccupied := err != nil
-		if listener != nil {
+		if occupied {
+			// Dialing waits for the child to listen without racing it to bind.
+			if conn, err := net.DialTimeout("tcp", address, 50*time.Millisecond); err == nil {
+				_ = conn.Close()
+				return
+			}
+		} else if listener, err := net.Listen("tcp", address); err == nil {
 			_ = listener.Close()
-		}
-		if isOccupied == occupied {
 			return
 		}
 		time.Sleep(25 * time.Millisecond)

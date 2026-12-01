@@ -1,0 +1,26 @@
+project: Resource Monitor Lab
+
+defaults:
+  shell: /bin/sh
+
+services:
+  cpu-tree:
+    description: Two child workers produce a repeatable CPU burst.
+    command: exec python3 ./workload.py cpu-tree
+    detect_ports: false
+
+  memory:
+    description: Alternates between a small footprint and 64 MiB of touched memory.
+    command: exec python3 ./workload.py memory
+    detect_ports: false
+
+  external-status:
+    description: A detached status probe with no supervised process.
+    supervision: detached
+    detect_ports: false
+    lifecycle:
+      status:
+        type: command
+        command: "true"
+        interval: 5s
+        timeout: 1s

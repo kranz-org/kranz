@@ -70,6 +70,7 @@ export default defineConfig({
       {
         text: 'Upgrading',
         items: [
+          { text: 'Kranz 0.20.0', link: '/releases/0.20.0' },
           { text: 'Kranz 0.19.1', link: '/releases/0.19.1' },
           { text: 'Kranz 0.19.0', link: '/releases/0.19.0' },
           { text: 'Kranz 0.18.1', link: '/releases/0.18.1' },
@@ -98,6 +99,8 @@ export default defineConfig({
           { text: 'TUI dependency viewer', link: '/examples/dependency-viewer' },
           { text: 'Full dependency graph', link: '/examples/full-stack' },
           { text: 'Runtime ports', link: '/examples/runtime-ports' },
+          { text: 'Resource monitor', link: '/examples/resource-monitor' },
+          { text: 'Shutdown progress', link: '/examples/shutdown-progress' },
           { text: 'MCP shared runtime', link: '/examples/mcp-shared-runtime' }
         ]
       }
