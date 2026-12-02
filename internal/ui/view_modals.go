@@ -416,24 +416,27 @@ func shutdownPlanBody(plan app.ShutdownPlan, operationActive bool) []string {
 	return body
 }
 
+func shutdownValueStyle() lipgloss.Style {
+	color := ensureContrast(string(ColorInfo), string(ColorSurfaceAlt), 4.5)
+	return ServiceNameStyle.Foreground(lipgloss.Color(color))
+}
+
 func appendQuitServiceNames(lines []string, heading string, names []string) []string {
-	lines = append(lines, heading)
-	wrapped := strings.Split(ansi.Wordwrap(strings.Join(names, ", "), 58, ",/"), "\n")
-	for _, line := range wrapped {
-		lines = append(lines, "  "+line)
-	}
-	return lines
+	return appendServiceNameRows(append(lines, heading), names, shutdownValueStyle())
 }
 
 func appendQuitRetainedResources(lines []string, names []string) []string {
-	return appendHighlightedServiceNames(lines, "⚠ WILL REMAIN RUNNING AFTER KRANZ EXITS", names)
+	return appendQuitServiceNames(lines, StartingBadgeStyle.Render("⚠ WILL REMAIN RUNNING AFTER KRANZ EXITS"), names)
 }
 
 func appendHighlightedServiceNames(lines []string, heading string, names []string) []string {
-	lines = append(lines, StartingBadgeStyle.Render(heading))
+	return appendServiceNameRows(append(lines, StartingBadgeStyle.Render(heading)), names, ServiceNameStyle)
+}
+
+func appendServiceNameRows(lines []string, names []string, style lipgloss.Style) []string {
 	wrapped := strings.Split(ansi.Wordwrap(strings.Join(names, ", "), 58, ",/"), "\n")
 	for _, line := range wrapped {
-		lines = append(lines, "  "+ServiceNameStyle.Render(line))
+		lines = append(lines, "  "+style.Render(line))
 	}
 	return lines
 }

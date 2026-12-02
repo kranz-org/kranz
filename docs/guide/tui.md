@@ -135,11 +135,16 @@ The example walks through a shared dependency and a live health probe.
 ## Monitor CPU and memory
 
 Press `Ctrl+P` to open Resources. Compare current CPU and resident memory
-(RSS) alongside service states. Select a service or the `[system] Supervisor`
-row and press `Enter` to see its process list and recent charts. Press `w` in
-details to change the chart window.
-Measurements from a previous runtime session can appear in the same window.
-The `┆ runtime start` marker shows where the current session began.
+(RSS) alongside service states. The list opens with active services. Press `f`
+to show all services or return to the active list. From the first row, press
+`↑` to choose a sort column.
+
+Select a service or the `[system] Supervisor` row and press `Enter` to see
+its process list and recent charts. Process rows show the short system process
+name and mark the root PID. Press `w` to change the chart window. The time
+axis sits above the event track. Measurements from a previous runtime session
+can appear in the same window. The `┆ runtime start` marker shows where the
+current session began.
 
 <div class="demo-frame">
 
@@ -210,9 +215,9 @@ runtime. A restart from either is reflected immediately in this TUI.
 ## Follow shutdown progress
 
 After confirming shutdown, the TUI shows how many service stops remain.
-Press `Esc` to move progress to the dashboard footer. Press `a` while
-cancellation is available to finish the stop already in progress and leave
-the remaining services running. Services that already stopped stay stopped.
+Press `Esc` to move progress to the dashboard footer. Press `a` for
+**Cancel shutdown**. Stops already in progress finish, and the remaining
+services keep running. Services that already stopped stay stopped.
 Press `q` to quit the TUI while the supervisor finishes the shutdown. If you
 keep the TUI open, it exits when shutdown completes successfully.
 

@@ -51,11 +51,13 @@ func readLinuxResourceProcess(pid int, uid string, pageSize uint64) (resourcePro
 	if err != nil {
 		return resourceProcess{}, false
 	}
-	fields, err := processid.ParseLinuxStatFields(pid, data)
+	name, fields, err := processid.ParseLinuxStat(pid, data)
 	if err != nil {
 		return resourceProcess{}, false
 	}
-	return resourceProcessFromLinuxFields(pid, fields, pageSize)
+	process, ok := resourceProcessFromLinuxFields(pid, fields, pageSize)
+	process.name = name
+	return process, ok
 }
 
 func linuxProcessMatchesUID(dir *os.Root, uid string) bool {

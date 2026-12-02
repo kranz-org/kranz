@@ -38,6 +38,8 @@ func TestResourceDetailShowsScaledTrendsAndKeepsProcessesScrollable(t *testing.T
 	for i := 0; i < 40; i++ {
 		row.Processes = append(row.Processes, resource.Process{PID: 7100 + i, CPU: &cpu, RSS: &rss})
 	}
+	row.Processes[0].Name, row.Processes[0].Root = "runner", true
+	row.Processes[1].Name = "sample\x1bjob"
 	model.resources.snapshot = resource.Snapshot{AsOf: end, Rows: []resource.Row{row}}
 	layout := model.resourceLayout()
 	view := func() string {
@@ -46,13 +48,17 @@ func TestResourceDetailShowsScaledTrendsAndKeepsProcessesScrollable(t *testing.T
 	first := view()
 	for _, label := range []string{
 		"CPU 12.5%   Memory 10.0 MiB    running",
-		"Last 1 minute · Refresh every 1s\nCPU", "12.5% │", "8.33% │", "0% │", "⣿\n\nMemory", "10 MiB │", "6.67 MiB │", "0 MiB │",
+		"Last 1 minute · Refresh every 1s\nCPU", "15% │", "10% │", "0% │", "⣿\n\nMemory", "12 MiB │", "8 MiB │", "0 MiB │",
 		"× stop  ◆ restart",
-		"\n\nPer-PID usage\nPID", "Memory\n7100",
+		"\nPer-PID usage\n", "Name\n7100  12.5%  10.0 MiB  runner root", "7101  12.5%  10.0 MiB  sample job",
 	} {
 		if !strings.Contains(first, label) {
 			t.Errorf("resource detail is missing %q", label)
 		}
+	}
+	start, middle, now, events := strings.Index(first, "-60s"), strings.Index(first, "-30s"), strings.Index(first, "now"), strings.Index(first, "Events")
+	if start < 0 || !(start < middle && middle < now && now < events) || strings.Contains(first[start:now], "\n") {
+		t.Fatal("time ticks should share a row above the event track")
 	}
 	profile := lipgloss.ColorProfile()
 	lipgloss.SetColorProfile(termenv.TrueColor)
@@ -112,7 +118,7 @@ func TestResourceDetailEventTrackKeepsLayoutStable(t *testing.T) {
 	}
 }
 
-func TestResourceDetailMarksRuntimeStartWhenShowingEarlierSamples(t *testing.T) {
+func TestResourceDetailKeepsRuntimeStartAsSamplesChange(t *testing.T) {
 	model := newTestModel()
 	end := time.Unix(1000, 0)
 	startedAt := end.Add(-20 * time.Second)
@@ -129,12 +135,19 @@ func TestResourceDetailMarksRuntimeStartWhenShowingEarlierSamples(t *testing.T) 
 	chart := func() string {
 		return ansi.Strip(strings.Join(model.resourceDetailTrends(row, 80, 12, style, style), "\n"))
 	}
-	if got := chart(); strings.Count(got, "┆") != 2 || !strings.Contains(got, "┆ runtime start") {
-		t.Fatalf("expected the runtime boundary on the track and in the legend, got %q", got)
+	for _, history := range [][]resource.Point{{earlier, current}, {current}, nil} {
+		row.History = history
+		if got := chart(); strings.Count(got, "┆") != 2 || !strings.Contains(got, "┆ runtime start") || strings.Contains(got, "| start") {
+			t.Fatalf("expected the runtime boundary to take precedence on the track at every sample state, got %q", got)
+		}
 	}
-	row.History = []resource.Point{current}
-	if got := chart(); strings.Contains(got, "┆") || !strings.Contains(got, "| start") {
-		t.Fatalf("expected only the service start with current-session samples, got %q", got)
+	model.resources.snapshot.AsOf = startedAt.Add(time.Minute)
+	if got := chart(); !strings.Contains(got, "│┆") {
+		t.Fatalf("expected the runtime marker at the start of the visible window, got %q", got)
+	}
+	model.resources.snapshot.AsOf = startedAt.Add(time.Minute + time.Nanosecond)
+	if got := chart(); strings.Contains(got, "┆") {
+		t.Fatalf("expected the runtime marker to expire with the visible window, got %q", got)
 	}
 }
 
@@ -156,9 +169,30 @@ func TestResourceDetailPrioritizesCurrentMetricsOnShortTerminal(t *testing.T) {
 		}
 	}
 	got := ansi.Strip(strings.Join(lines, "\n"))
-	for _, label := range []string{"CPU 12.5%\nMemory 10.0 MiB", "0–12.5% │⣿", "0–10 MiB │⣿", "Last 1 minute · 1s"} {
+	for _, label := range []string{"CPU 12.5%\nMemory 10.0 MiB", "0–20% │⣶", "0–10 MiB │⣿", "Last 1 minute · 1s", "now"} {
 		if !strings.Contains(got, label) {
 			t.Errorf("compact detail is missing %q", label)
+		}
+	}
+}
+
+func TestResourceDetailKeepsProcessMetricsOnNarrowTerminal(t *testing.T) {
+	model := newTestModel()
+	model.height = 14
+	model.resources.snapshot.Rows = []resource.Row{{
+		Processes: []resource.Process{{PID: 7100, Name: "sample-runner", Root: true, CPU: new(12.5), RSS: new(uint64(10 << 20))}},
+	}}
+	for _, layout := range []struct {
+		width int
+		line  string
+	}{
+		{24, "7100 12.5% 10.0 MiB root"},
+		{23, "7100* 12.5% 10.0 MiB"},
+	} {
+		model.width = layout.width
+		lines := model.resourceDetail(8)
+		if pidLine := ansi.Strip(lines[len(lines)-1]); pidLine != layout.line || ansi.StringWidth(pidLine) > layout.width {
+			t.Fatalf("narrow process table lost the root marker or metrics at %d columns: %q", layout.width, pidLine)
 		}
 	}
 }
@@ -176,7 +210,7 @@ func TestResourceDetailMetricColorsFollowThemeAccent(t *testing.T) {
 		CPU:       &cpu,
 		RSS:       &rss,
 		History:   []resource.Point{{Start: end.Add(-time.Minute), End: end, CPU: &cpu, RSS: &rss}},
-		Processes: []resource.Process{{PID: 7100, CPU: &cpu, RSS: &rss}},
+		Processes: []resource.Process{{PID: 7100, CPU: &cpu, RSS: &rss, Name: "runner", Root: true}},
 	}
 	model.resources.snapshot.Rows = []resource.Row{row}
 	var previous [2]string
@@ -192,16 +226,21 @@ func TestResourceDetailMetricColorsFollowThemeAccent(t *testing.T) {
 		if _, err := ApplyThemeForBackground(DefaultTheme, accent, theme.dark); err != nil {
 			t.Fatal(err)
 		}
-		base, err := colorful.Hex(ensureContrast(string(ColorAccentText), string(ColorSurfaceAlt), 4.5))
+		baseColor := ensureContrast(string(ColorAccentText), string(ColorSurfaceAlt), 4.5)
+		base, err := colorful.Hex(baseColor)
 		if err != nil {
 			t.Fatal(err)
 		}
 		baseHue, _, _ := base.Hsl()
 		model.width = 120
 		lines := model.resourceDetail(24)
-		pidLabel := lipgloss.NewStyle().Foreground(ColorDim).Render("PID")
-		if !strings.HasPrefix(lines[len(lines)-2], pidLabel+"      ") || !strings.HasPrefix(lines[len(lines)-1], "7100     ") {
-			t.Error("per-PID column should mute only its heading and keep the data aligned")
+		heading, process := lines[len(lines)-2], lines[len(lines)-1]
+		if !strings.HasPrefix(heading, " "+ContextBarStyle.Render("PID")+" ") || !strings.HasSuffix(heading, ContextBarStyle.Render("Name")) {
+			t.Error("PID and Name headings should use the muted style")
+		}
+		root := lipgloss.NewStyle().Foreground(lipgloss.Color(baseColor)).Render("root")
+		if !strings.HasSuffix(process, ContextBarStyle.Render("runner")+" "+root) {
+			t.Error("expected a muted process name with an adjacent accented root marker")
 		}
 		cpuStyle, memoryStyle := resourceMetricStyles()
 		styles := []lipgloss.Style{cpuStyle, memoryStyle}
@@ -238,7 +277,8 @@ func TestResourceDetailMetricColorsFollowThemeAccent(t *testing.T) {
 			chartPrefix := color + fmt.Sprintf("%-6s", metric)
 			chartFound := false
 			for _, line := range lines {
-				chartFound = chartFound || strings.HasPrefix(line, chartPrefix) && strings.Contains(line, "│⣿")
+				_, plot, _ := strings.Cut(ansi.Strip(line), "│")
+				chartFound = chartFound || strings.HasPrefix(line, chartPrefix) && strings.TrimSpace(plot) != ""
 			}
 			if !chartFound {
 				t.Errorf("%s chart does not use its accent shade", metric)

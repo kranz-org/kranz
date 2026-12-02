@@ -4,6 +4,24 @@ All notable changes to Kranz are documented here. The project follows [Semantic 
 
 ## [Unreleased]
 
+## [0.20.1] - 2026-12-02
+
+### Changed
+
+- Resources opens with active services. Press `f` to show every service and
+  press it again to restore the filter. The Supervisors table uses a compact
+  layout and shows the sort shortcut.
+- Resource charts use rounded value ticks and a time axis above the event
+  track. Per-process details show short system process names and mark the root
+  process.
+- The exit confirmation highlights service names. Shutdown progress highlights
+  the remaining count and explains what happens when you cancel.
+
+### Fixed
+
+- The Resources event track keeps the runtime start marker visible while the
+  start time is in the selected interval, even as history samples change.
+
 ## [0.20.0] - 2026-12-01
 
 ### Added
@@ -1144,7 +1162,8 @@ artifacts.
 - Explicit global-user and project-config save destinations in the live theme picker.
 - Native compatibility for common Process Compose configurations.
 
-[Unreleased]: https://github.com/kranz-org/kranz/compare/v0.20.0...HEAD
+[Unreleased]: https://github.com/kranz-org/kranz/compare/v0.20.1...HEAD
+[0.20.1]: https://github.com/kranz-org/kranz/compare/v0.20.0...v0.20.1
 [0.20.0]: https://github.com/kranz-org/kranz/compare/v0.19.1...v0.20.0
 [0.19.1]: https://github.com/kranz-org/kranz/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/kranz-org/kranz/compare/v0.18.1...v0.19.0

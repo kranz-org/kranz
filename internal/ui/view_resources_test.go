@@ -18,7 +18,7 @@ func TestResourceModalHeaderClickSortsAndReverses(t *testing.T) {
 	model.width, model.height = 120, 28
 	state := &model.resources
 	state.group, state.loaded = "runtime", true
-	state.snapshot.Rows = []resource.Row{{Runtime: "sample-blue"}, {Runtime: "sample-green"}}
+	state.snapshot.Rows = []resource.Row{{Runtime: "sample-blue", CPU: new(2.5), RSS: new(uint64(10 << 20))}, {Runtime: "sample-green"}}
 	defer model.closeResources()
 
 	layout := model.resourceLayout()
@@ -30,6 +30,14 @@ func TestResourceModalHeaderClickSortsAndReverses(t *testing.T) {
 	}
 
 	heading := len(layout.header) + layout.top
+	table := model.resourceTable(layout.bodyHeight, layout.width)
+	header, firstRow := ansi.Strip(table[0]), ansi.Strip(table[model.resourceTableFirstRow(layout.bodyHeight)])
+	for _, metric := range [][2]string{{"CPU", "2.5%"}, {"Memory", "10.0 MiB"}} {
+		labelAt, valueAt := strings.Index(header, metric[0]), strings.Index(firstRow, metric[1])
+		if labelAt < 0 || valueAt < 0 || ansi.StringWidth(header[:labelAt]) != ansi.StringWidth(firstRow[:valueAt]) {
+			t.Errorf("%s heading and value should share a left edge", metric[0])
+		}
+	}
 	clickResourceTextOnRow(t, model, heading, "Memory")
 	if state.sortField() != "rss" || state.ascending {
 		t.Fatal("Memory click did not select descending RSS sort")
@@ -111,6 +119,10 @@ func TestResourceModalMouseDrillAndBack(t *testing.T) {
 	}
 	state.loaded = true
 	state.snapshot.Rows = []resource.Row{{Runtime: "sample-blue"}, {Runtime: "sample-green"}}
+	footer := model.resourceLayout().footer
+	if len(footer) != 3 || footer[0] != "" || !strings.Contains(ansi.Strip(footer[1]), "[l] Back to services") {
+		t.Fatalf("expected navigation and refresh controls on two footer rows, got %q", footer)
+	}
 	model.handleResourceKeys(keyMessage("home"))
 	if state.cursor != 0 {
 		t.Fatal("expected a different supervisor to be selected")
@@ -382,15 +394,21 @@ func TestResourceTableIncludesSupervisorAndTotalsWithActiveFilter(t *testing.T) 
 		return lines
 	}
 	lines := table()
+	if len(lines) != 4 || !strings.HasPrefix(lines[0], "Service") || !strings.HasPrefix(lines[1], "[system] Supervisor") ||
+		!strings.HasPrefix(lines[2], "─") || !strings.Contains(lines[3], "Total") || !strings.Contains(lines[3], "2.5%") {
+		t.Fatalf("expected the heading, supervisor and total with the default active filter, got %q", lines)
+	}
+	m.handleKeyMsg(keyMessage("f"))
+	lines = table()
 	if len(lines) != 5 || !strings.HasPrefix(lines[1], "[system] Supervisor") || !strings.HasPrefix(lines[2], "sample-worker") ||
 		!strings.HasPrefix(lines[3], "─") || !strings.Contains(lines[4], "Total") || !strings.Contains(lines[4], "2.5%") {
-		t.Fatalf("expected a supervisor row with a separate total, got %q", lines)
+		t.Fatalf("expected all services with a separate total, got %q", lines)
 	}
 	m.handleKeyMsg(keyMessage("f"))
 	lines = table()
 	if len(lines) != 4 || !strings.HasPrefix(lines[0], "Service") || !strings.HasPrefix(lines[1], "[system] Supervisor") ||
 		!strings.HasPrefix(lines[2], "─") || !strings.Contains(lines[3], "Total") || !strings.Contains(lines[3], "2.5%") {
-		t.Fatalf("expected the heading, supervisor and total after filtering, got %q", lines)
+		t.Fatalf("expected the heading, supervisor and total after reapplying the active filter, got %q", lines)
 	}
 }
 
@@ -457,7 +475,16 @@ func TestResourcePauseTimeSharesStatusLineAtEachLevel(t *testing.T) {
 func TestSupervisorModalFitsRows(t *testing.T) {
 	m := newTestModel()
 	m.width, m.height, m.ready = 120, 40, true
-	m.resources.group, m.resources.all, m.resources.loaded = "runtime", true, true
+	m.resources.group, m.resources.all, m.resources.loaded = "service", true, true
+	serviceWidth := m.resourceViewport().width
+	m.resources.group = "runtime"
+	viewport := m.resourceViewport()
+	if !viewport.modal || viewport.width >= serviceWidth || viewport.width+ModalStyle.GetHorizontalFrameSize() != 68 {
+		t.Fatalf("expected a narrower supervisor modal, got %d columns versus %d", viewport.width, serviceWidth)
+	}
+	if columns := m.resourceTableColumns(viewport.width); len(columns) != 4 {
+		t.Fatalf("expected supervisor name and all three metric columns, got %v", columns)
+	}
 	for _, count := range []int{1, 2, 80} {
 		m.resources.snapshot.Rows = make([]resource.Row, count)
 		layout := m.resourceLayout()

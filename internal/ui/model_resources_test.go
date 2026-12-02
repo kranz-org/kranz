@@ -80,7 +80,7 @@ func TestResourceDetailCyclesHistoryWithoutChangingRefresh(t *testing.T) {
 		t.Fatal("loading paused history should leave the snapshot frozen and avoid scheduling a refresh")
 	}
 	if detail := ansi.Strip(m.View()); !strings.Contains(detail, "Last 5 minutes") ||
-		!strings.Contains(detail, "50% │") || !strings.Contains(detail, "◆ restart") || !strings.Contains(detail, "CPU 12.0%") {
+		!strings.Contains(detail, "60% │") || !strings.Contains(detail, "◆ restart") || !strings.Contains(detail, "CPU 12.0%") {
 		t.Fatal("paused detail should show older samples and events alongside the frozen readings")
 	}
 	checkQuery(m.handleResourceKeys(tea.KeyMsg{Type: tea.KeySpace}), 5*time.Minute)
@@ -95,11 +95,11 @@ func TestResourceDetailHistoryWindowChangesChartRange(t *testing.T) {
 		Events:  []resource.Event{{At: end.Add(-90 * time.Second), Kind: "restart"}},
 	}
 	render := func() string { return ansi.Strip(strings.Join(m.resourceDetailHeader(row, 18, 80), "\n")) }
-	if got := render(); !strings.Contains(got, "Last 1 minute") || strings.Contains(got, "80%") || strings.Contains(got, "◆") {
+	if got := render(); !strings.Contains(got, "Last 1 minute") || strings.Contains(got, "90% │") || strings.Contains(got, "◆") {
 		t.Fatalf("one-minute chart should exclude the older sample and event:\n%s", got)
 	}
 	m.resources.detailWindow = 1
-	if got := render(); !strings.Contains(got, "Last 2 minutes") || !strings.Contains(got, "80%") || !strings.Contains(got, "◆") {
+	if got := render(); !strings.Contains(got, "Last 2 minutes") || !strings.Contains(got, "90% │") || !strings.Contains(got, "◆") {
 		t.Fatalf("two-minute chart should include the older sample and event:\n%s", got)
 	}
 }

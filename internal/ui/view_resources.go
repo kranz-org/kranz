@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -27,6 +28,8 @@ func (m *Model) resourceViewport() resourceViewport {
 	width, height := min(96, m.width*5/6), min(28, m.height-2)
 	if m.resources.showDetail() {
 		height = min(34, m.height-2)
+	} else if m.resources.group == "runtime" {
+		width = min(width, 68)
 	}
 	return resourceViewport{
 		width: width - style.GetHorizontalFrameSize(), height: height - style.GetVerticalFrameSize(),
@@ -194,6 +197,12 @@ func (m *Model) resourceHeader() []string {
 	statusLine := statusStyle.Render(status)
 	if state.paused && !state.snapshot.AsOf.IsZero() {
 		statusLine += ContextBarStyle.Render(" at " + state.snapshot.AsOf.Local().Format("15:04:05"))
+	}
+	if state.loaded && !state.paused && !state.showDetail() && !state.sortHeader && state.cursor == 0 {
+		hint := "    [↑] Sort columns"
+		if lipgloss.Width(statusLine)+lipgloss.Width(hint) <= m.resourceViewport().width {
+			statusLine += ContextBarStyle.Render(hint)
+		}
 	}
 	lines = append(lines, statusLine)
 	if unavailable := resourceUnavailableSources(state.snapshot.Sources, state.snapshot.AsOf); unavailable != "" {
@@ -516,6 +525,7 @@ func (m *Model) resourceTable(height, width int) []string {
 		if index == 0 && geometry.compactScroll {
 			label = resourceCompactScrollHeading(label, column.width, start, len(rows)-end)
 		}
+		label = column.pad(label)
 		style := DetailLabelStyle
 		if column.key == state.sortField() {
 			style = HelpSectionStyle
@@ -529,11 +539,11 @@ func (m *Model) resourceTable(height, width int) []string {
 		}
 		switch {
 		case column.key == focus:
-			header += renderSelectedLine(padPlainLine(label, column.width))
+			header += renderSelectedLine(label)
 		case focus != "":
-			header += headerFocusStyle.Render(padPlainLine(label, column.width))
+			header += headerFocusStyle.Render(label)
 		default:
-			header += padPlainLine(style.Render(label), column.width)
+			header += style.Render(label)
 		}
 	}
 	body := []string{header}
@@ -555,7 +565,7 @@ func (m *Model) resourceTable(height, width int) []string {
 			if !selected && !stopped {
 				value = resourceCellStyle(column.key, value, row.State).Render(value)
 			}
-			line += " " + padPlainLine(value, column.width)
+			line += " " + column.pad(value)
 		}
 		if selected {
 			return renderSelectedLine(line)
@@ -606,6 +616,18 @@ func (m *Model) resourceTable(height, width int) []string {
 	}
 
 	return body
+}
+
+func (column resourceTableColumn) pad(value string) string {
+	if column.key == "processes" {
+		return resourceRightAlign(value, column.width)
+	}
+	return padPlainLine(value, column.width)
+}
+
+func resourceRightAlign(value string, width int) string {
+	value = ansi.Truncate(value, width, "…")
+	return strings.Repeat(" ", max(0, width-lipgloss.Width(value))) + value
 }
 
 func resourceScrollMarker(direction string, count int) string {
@@ -717,10 +739,14 @@ func (m *Model) resourceDetail(height int) []string {
 		return lines
 	}
 	offset := min(state.detailOffset, resourceDetailProcessMaxOffset(len(row.Processes), height-len(lines)))
-	cpuStyle, memoryStyle := resourceMetricStyles()
+	table := newResourceProcessTable(row.Processes, width)
 	for index := offset; index < len(row.Processes) && len(lines) < height; index++ {
 		process := row.Processes[index]
-		lines = append(lines, resourceDetailProcessLine(fmt.Sprint(process.PID), resourceCPU(process.CPU), resourceRSS(process.RSS), width, cpuStyle, memoryStyle))
+		name := strings.TrimSpace(resourceLabel(process.Name))
+		if name == "" {
+			name = "—"
+		}
+		lines = append(lines, table.render(strconv.Itoa(process.PID), resourceCPU(process.CPU), resourceRSS(process.RSS), name, process.Root))
 	}
 	return lines
 }
@@ -734,13 +760,83 @@ func resourceMetricStyles() (lipgloss.Style, lipgloss.Style) {
 	return accentShadeStyle(renderer, -1, hueSpan), accentShadeStyle(renderer, 1, hueSpan)
 }
 
-func resourceDetailProcessLine(pid, cpu, memory string, width int, cpuStyle, memoryStyle lipgloss.Style) string {
-	cpuWidth, gap := 8, "  "
-	if width < 28 {
-		cpuWidth, gap = 6, " "
+type resourceProcessTable struct {
+	pid, name, cpu, memory, gap int
+	compactRoot                 bool
+	cpuStyle, memoryStyle       lipgloss.Style
+	rootStyle                   lipgloss.Style
+}
+
+func newResourceProcessTable(processes []resource.Process, width int) resourceProcessTable {
+	table := resourceProcessTable{pid: len("PID"), cpu: len("CPU"), memory: len("Memory")}
+	table.cpuStyle, table.memoryStyle = resourceMetricStyles()
+	rootColor := ensureContrast(string(ColorAccentText), string(ColorSurfaceAlt), 4.5)
+	table.rootStyle = lipgloss.NewStyle().Foreground(lipgloss.Color(rootColor))
+	hasRoot := false
+	for _, process := range processes {
+		table.pid = max(table.pid, len(strconv.Itoa(process.PID)))
+		hasRoot = hasRoot || process.Root
+		table.cpu = max(table.cpu, lipgloss.Width(resourceCPU(process.CPU)))
+		table.memory = max(table.memory, lipgloss.Width(resourceRSS(process.RSS)))
 	}
-	pidPadding := strings.Repeat(" ", max(0, 7-ansi.StringWidth(pid)))
-	return pid + pidPadding + gap + cpuStyle.Render(fmt.Sprintf("%-*s", cpuWidth, cpu)) + gap + memoryStyle.Render(memory)
+	columnWidths := table.pid + table.cpu + table.memory
+	table.gap = 2
+	if width < columnWidths+3*table.gap+len("Name") {
+		table.gap = 1
+	}
+	table.name = width - columnWidths - 3*table.gap
+	if table.name >= len("Name") {
+		return table
+	}
+	table.name = 0
+	table.compactRoot = hasRoot
+	metricSpace := width - table.pid
+	if table.compactRoot {
+		metricSpace--
+	}
+	if metricSpace < 2+table.cpu+table.memory {
+		table.memory = 0
+	}
+	if metricSpace < 1+table.cpu {
+		table.cpu = 0
+	}
+	return table
+}
+
+func (table resourceProcessTable) render(pid, cpu, memory, name string, root bool) string {
+	line := resourceRightAlign(pid, table.pid)
+	gap := strings.Repeat(" ", table.gap)
+	if table.compactRoot {
+		mark := " "
+		if root {
+			mark = table.rootStyle.Render("*")
+		}
+		line += mark
+	}
+	if table.cpu > 0 {
+		line += gap + padPlainLine(table.cpuStyle.Render(cpu), table.cpu)
+	}
+	if table.memory > 0 {
+		value := table.memoryStyle.Render(memory)
+		if table.name > 0 {
+			value = padPlainLine(value, table.memory)
+		}
+		line += gap + value
+	}
+	if table.name > 0 {
+		nameWidth := table.name
+		if root {
+			nameWidth -= len(" root")
+			if nameWidth < 2 {
+				return line + gap + table.rootStyle.Render("root")
+			}
+		}
+		line += gap + ContextBarStyle.Render(ansi.Truncate(name, nameWidth, "…"))
+		if root {
+			line += " " + table.rootStyle.Render("root")
+		}
+	}
+	return line
 }
 
 func (m *Model) resourceDetailHeader(row resource.Row, height, width int) []string {
@@ -789,11 +885,15 @@ func (m *Model) resourceDetailHeader(row resource.Row, height, width int) []stri
 		lines = append(lines, "")
 	}
 	if len(row.Processes) > 0 && len(lines)+2 <= height {
+		table := newResourceProcessTable(row.Processes, width)
 		if len(lines)+3 <= height {
-			lines = append(lines, PanelTitleStyle.Render("Per-PID usage"))
+			heading := "Per-PID usage"
+			if table.compactRoot && lipgloss.Width("Per-PID usage · * root") <= width {
+				heading += " · * root"
+			}
+			lines = append(lines, PanelTitleStyle.Render(heading))
 		}
-		pidLabel := lipgloss.NewStyle().Foreground(ColorDim).Render("PID")
-		lines = append(lines, resourceDetailProcessLine(pidLabel, "CPU", "Memory", width, cpuStyle, memoryStyle))
+		lines = append(lines, table.render(ContextBarStyle.Render("PID"), "CPU", "Memory", "Name", false))
 	}
 	return lines
 }
@@ -811,18 +911,26 @@ func (m *Model) resourceDetailTrends(row resource.Row, width, height int, cpuSty
 			continue
 		}
 		at := *source.RuntimeStartedAt
-		if at.After(start) && !at.After(end) && slices.ContainsFunc(row.History, func(point resource.Point) bool {
-			return point.Start.Before(at) && point.End.After(start) && (point.CPU != nil || point.RSS != nil)
-		}) {
+		if !at.Before(start) && !at.After(end) {
 			row.Events = append(slices.Clip(row.Events), resource.Event{At: at, Kind: "runtime_start"})
 		}
 		break
 	}
-	graph := resourceGraph(row, start, end, width-labelWidth)
+	graphWidth := width - labelWidth
+	graph := resourceGraph(row, start, end, graphWidth)
+	timeAxis := resourceTimeAxis(window.duration, graphWidth)
+	// Keep one row per metric, the caption, and the time axis when it fits.
+	baseRows := 3
+	if timeAxis != "" {
+		baseRows++
+	}
+	separator := height >= 7
+	if separator {
+		baseRows++
+	}
 	// Reserve the marker track and the tallest possible legend at this width.
-	// In short terminals keep at least one plot row for each metric.
 	eventKinds := []string{"┆ runtime start", "| start", "× stop", "◆ restart", "✚ multiple events"}
-	eventRows := min(height-4, 1+len(wrapDetailValue(strings.Join(eventKinds, "  "), width)))
+	eventRows := min(height-baseRows, 1+len(wrapDetailValue(strings.Join(eventKinds, "  "), width)))
 	events := make([]string, eventRows)
 	if graph.hasEvents && eventRows > 0 {
 		events[0] = StartingBadgeStyle.Render(fmt.Sprintf("%-*s │%s", labelWidth-2, "Events", graph.events))
@@ -841,8 +949,7 @@ func (m *Model) resourceDetailTrends(row resource.Row, width, height int, cpuSty
 			events[i+1] = ContextBarStyle.Render(styled)
 		}
 	}
-	// The two charts share a separator and a time caption.
-	chartHeight := min(4, (height-eventRows-2)/2)
+	chartHeight := min(4, 1+(height-eventRows-baseRows)/2)
 	caption := window.caption
 	if !m.resources.paused {
 		interval := resourceIntervals[m.resources.refresh].String()
@@ -851,32 +958,72 @@ func (m *Model) resourceDetailTrends(row resource.Row, width, height int, cpuSty
 			caption = window.caption + " · " + interval
 		}
 	}
-	indent := min(labelWidth, width-lipgloss.Width(caption))
+	indent := min(labelWidth, max(0, width-lipgloss.Width(caption)))
 	lines := []string{strings.Repeat(" ", indent) + ContextBarStyle.Render(caption)}
 	lines = append(lines, resourceMetricChart(graph.cpu, "CPU", "%", labelWidth, chartHeight, cpuStyle)...)
-	lines = append(lines, "")
+	if separator {
+		lines = append(lines, "")
+	}
 	lines = append(lines, resourceMetricChart(graph.rssMiB, "Memory", " MiB", labelWidth, chartHeight, memoryStyle)...)
+	if timeAxis != "" {
+		lines = append(lines, ContextBarStyle.Render(strings.Repeat(" ", labelWidth)+timeAxis))
+	}
 	return append(lines, events...)
 }
 
+func resourceTimeAxis(window time.Duration, width int) string {
+	const now = "now"
+	if width < len(now) {
+		return ""
+	}
+	format := func(offset time.Duration) string {
+		switch {
+		case window <= time.Minute:
+			return fmt.Sprintf("-%ds", int(offset/time.Second))
+		case offset%time.Hour == 0:
+			return fmt.Sprintf("-%dh", int(offset/time.Hour))
+		case offset%time.Minute == 0:
+			return fmt.Sprintf("-%dm", int(offset/time.Minute))
+		default:
+			return "-" + offset.String()
+		}
+	}
+	start, middle := format(window), format(window/2)
+	right := width - len(now)
+	if len(start) >= right {
+		return strings.Repeat(" ", right) + now
+	}
+	center := (width - len(middle)) / 2
+	if center > len(start) && center+len(middle) < right {
+		return start + strings.Repeat(" ", center-len(start)) + middle + strings.Repeat(" ", right-center-len(middle)) + now
+	}
+	return start + strings.Repeat(" ", right-len(start)) + now
+}
+
 func resourceMetricChart(values []float64, name, unit string, labelWidth, height int, style lipgloss.Style) []string {
-	// Keep a visible axis for series that are entirely missing or zero.
-	peak := 0.2
+	peak := 0.0
 	for _, value := range values {
 		peak = max(peak, value)
 	}
-	lines := resourceBraillePlot(values, peak, height)
+	intervals := max(1, height-1)
+	step, precision := resourceChartStep(peak, intervals)
+	upper := min(math.MaxFloat64, step*float64(intervals))
+	lines := resourceBraillePlot(values, upper, height)
 	for index, line := range lines {
 		label := ""
-		value := peak
 		if index == 0 {
 			label = name
 		}
-		if height > 1 {
-			value *= float64(height-1-index) / float64(height-1)
-		}
-		scale := fmt.Sprintf("%.3g%s", value, unit)
+		value := min(upper, step*float64(intervals-index))
 		scaleWidth := labelWidth - 9
+		scale := strconv.FormatFloat(value, 'f', precision, 64)
+		if strings.ContainsRune(scale, '.') {
+			scale = strings.TrimRight(strings.TrimRight(scale, "0"), ".")
+		}
+		if len(scale)+len(unit) > scaleWidth {
+			scale = strconv.FormatFloat(value, 'g', 3, 64)
+		}
+		scale += unit
 		if height == 1 && ansi.StringWidth(scale)+2 <= scaleWidth {
 			scale = "0–" + scale
 		}
@@ -884,6 +1031,28 @@ func resourceMetricChart(values []float64, name, unit string, labelWidth, height
 		lines[index] = style.Render(axis + line)
 	}
 	return lines
+}
+
+func resourceChartStep(peak float64, intervals int) (float64, int) {
+	// Give zero and missing series a visible axis.
+	if peak == 0 {
+		return 1, 0
+	}
+	target := max(1e-9, peak/float64(intervals))
+	exponent := int(math.Floor(math.Log10(target)))
+	magnitude := math.Pow10(exponent)
+	for _, multiplier := range []float64{1, 2, 2.5, 3, 4, 5, 6, 8, 10} {
+		step := multiplier * magnitude
+		upper := step * float64(intervals)
+		if upper >= peak && !math.IsInf(upper, 0) {
+			precision := -exponent
+			if multiplier == 2.5 {
+				precision++
+			}
+			return step, max(0, precision)
+		}
+	}
+	return target, max(0, -exponent)
 }
 
 type resourceGraphSamples struct {

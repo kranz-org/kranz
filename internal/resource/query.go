@@ -22,6 +22,8 @@ type Options struct {
 	Detail                               bool
 	// DetailWindow controls chart history when Window is zero.
 	DetailWindow time.Duration `json:"DetailWindow,omitempty"`
+	// ProcessIdentity includes short process names and root markers in detail.
+	ProcessIdentity bool `json:"ProcessIdentity,omitempty"`
 }
 
 func ParseWindow(value string) (time.Duration, error) {
@@ -159,9 +161,11 @@ type Row struct {
 }
 
 type Process struct {
-	PID int      `json:"pid"`
-	CPU *float64 `json:"cpu_pct"`
-	RSS *uint64  `json:"rss_bytes"`
+	PID  int      `json:"pid"`
+	Name string   `json:"name,omitempty"`
+	Root bool     `json:"root,omitempty"`
+	CPU  *float64 `json:"cpu_pct"`
+	RSS  *uint64  `json:"rss_bytes"`
 }
 
 type Point struct {

@@ -255,6 +255,13 @@ func (m *resourceMonitor) snapshot(local *app.Local, name string, opts resource.
 	result := resource.Snapshot{Sources: []resource.Source{source}, Rows: make([]resource.Row, 0, len(selected))}
 	for _, series := range selected {
 		row := summarizeResources(name, series, start, end, queryStart, opts.Detail && (wanted != "" || opts.Supervisor), currentKeys[series.Key])
+		if !opts.ProcessIdentity && len(row.Processes) > 0 {
+			row.Processes = slices.Clone(row.Processes)
+			for i := range row.Processes {
+				row.Processes[i].Name = ""
+				row.Processes[i].Root = false
+			}
+		}
 		if row.Kind == supervisorSeries {
 			result.Supervisor = &row
 		} else {
