@@ -6,7 +6,9 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/muesli/termenv"
 
 	"github.com/kranz-org/kranz/internal/app"
 	"github.com/kranz-org/kranz/internal/config"
@@ -102,6 +104,7 @@ func TestShutdownProgressCancelsAndReturnsToDashboard(t *testing.T) {
 
 func TestShutdownProgressAbortImmediatelyHidesTheModal(t *testing.T) {
 	model, stub := newShutdownProgressModel(t)
+	model.width = 64
 	_, start := model.handleKeyMsg(keyMessage("enter"))
 	_, _ = model.update(start())
 	_, _ = model.update(shutdownProgressMsg{progress: app.ShutdownProgress{Remaining: 1}})
@@ -109,13 +112,42 @@ func TestShutdownProgressAbortImmediatelyHidesTheModal(t *testing.T) {
 		t.Fatal("shutdown modal is missing the background exit label")
 	}
 
-	_, abort := model.handleKeyMsg(keyMessage("a"))
+	abort := clickRenderedText(t, model, shutdownAbortLabel)
 	if abort == nil || model.renderShutdownProgress() != model.renderMainView() {
 		t.Fatal("abort did not immediately restore the dashboard without a progress message")
 	}
 	_, _ = model.update(abort())
 	if stub.abortCalls != 1 {
 		t.Fatal("abort did not cancel shutdown on the runtime")
+	}
+}
+
+func TestShutdownProgressExplainsWhatCancellationDoes(t *testing.T) {
+	profile := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.TrueColor)
+	t.Cleanup(func() { lipgloss.SetColorProfile(profile) })
+	model, _ := newShutdownProgressModel(t)
+	_, start := model.handleKeyMsg(keyMessage("enter"))
+	_, _ = model.update(start())
+
+	_, _ = model.update(shutdownProgressMsg{progress: app.ShutdownProgress{Remaining: 2}})
+	rendered := model.View()
+	if !strings.Contains(rendered, shutdownValueStyle().Render("2")) {
+		t.Fatal("remaining service count is missing its highlight")
+	}
+	frame := ansi.Strip(rendered)
+	for _, expected := range []string{
+		"2 services left to stop", "Stops already in progress will finish.", shutdownAbortLabel,
+	} {
+		if !strings.Contains(frame, expected) {
+			t.Errorf("shutdown modal is missing %q", expected)
+		}
+	}
+
+	_, _ = model.update(shutdownProgressMsg{progress: app.ShutdownProgress{}})
+	frame = ansi.Strip(model.View())
+	if strings.Contains(frame, shutdownAbortLabel) || strings.Contains(frame, "Stops already in progress will finish.") {
+		t.Fatal("finishing shutdown still offered cancellation")
 	}
 }
 

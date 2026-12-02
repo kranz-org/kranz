@@ -80,7 +80,8 @@
     {
       "file": "resource-monitor.gif",
       "source": "tapes/resource-monitor.tape",
-      "subject": "Live resource monitoring"
+      "subject": "Live resource monitoring",
+      "version": "0.20.1"
     },
     {
       "file": "runtime-ports.gif",
@@ -90,7 +91,8 @@
     {
       "file": "shutdown-progress.gif",
       "source": "tapes/shutdown-progress.tape",
-      "subject": "Shutdown progress"
+      "subject": "Shutdown progress",
+      "version": "0.20.1"
     }
   ],
   "screenshots": [
@@ -102,7 +104,8 @@
     {
       "file": "tui-resource-monitor.png",
       "source": "resource-monitor.gif",
-      "subject": "Live CPU and memory detail"
+      "subject": "Live CPU and memory detail",
+      "version": "0.20.1"
     },
     {
       "file": "tui-dependency-viewer.png",
@@ -112,8 +115,9 @@
     {
       "file": "tui-shutdown-progress.png",
       "source": "shutdown-progress.gif",
-      "subject": "Shutdown progress dialog"
+      "subject": "Shutdown progress dialog",
+      "version": "0.20.1"
     }
   ],
-  "provenance": "Recorded from checked-in synthetic examples with a release-stamped local build and isolated user and runtime directories. PNGs are unmodified frames from the GIF recordings."
+  "provenance": "Recorded from checked-in synthetic examples with a release-stamped local build and isolated user and runtime directories. PNGs are unmodified frames from the GIF recordings. Entries with a version override were refreshed for that release."
 }

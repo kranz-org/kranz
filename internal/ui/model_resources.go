@@ -86,6 +86,7 @@ func (m *Model) openResources() tea.Cmd {
 	m.resources = resourceView{
 		resourceLocation: resourceLocation{group: "service"},
 		parents:          []resourceLocation{{all: true, group: "runtime"}},
+		activeOnly:       true,
 		generation:       state.generation + 1,
 	}
 	m.mode = ModeResources
@@ -128,6 +129,7 @@ func (m *Model) queryResources(clear bool) tea.Cmd {
 	historyOnly := state.paused && options.Detail
 	if options.Detail {
 		options.DetailWindow = resourceDetailWindows[state.detailWindow].duration
+		options.ProcessIdentity = true
 	}
 	if historyOnly {
 		options.AsOf = state.snapshot.AsOf

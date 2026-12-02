@@ -12,6 +12,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/muesli/termenv"
 
 	"github.com/kranz-org/kranz/internal/app"
 	"github.com/kranz-org/kranz/internal/config"
@@ -662,6 +663,9 @@ func TestConfirmationModalAlignsTitleBodyAndActions(t *testing.T) {
 }
 
 func TestQuitConfirmationDescribesManagedAndDetachedExitPlan(t *testing.T) {
+	profile := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.TrueColor)
+	t.Cleanup(func() { lipgloss.SetColorProfile(profile) })
 	stopOnExit := true
 	model := NewModel(&config.Config{Project: "Exit plan", Services: map[string]config.Service{
 		"api": {Command: "true"},
@@ -683,7 +687,13 @@ func TestQuitConfirmationDescribesManagedAndDetachedExitPlan(t *testing.T) {
 		svc.State.Status = config.StatusRunning
 	}
 
-	plain := ansi.Strip(model.renderConfirmQuitView())
+	frame := model.renderConfirmQuitView()
+	for _, name := range []string{"api", "remote-stopped", "remote-kept"} {
+		if !strings.Contains(frame, shutdownValueStyle().Render(name)) {
+			t.Errorf("expected %q highlighted in the exit plan", name)
+		}
+	}
+	plain := ansi.Strip(frame)
 	for _, expected := range []string{
 		"Managed processes will stop and release their ports:",
 		"api",
@@ -743,7 +753,7 @@ func TestQuitConfirmationEmphasizesRetainedDetachedResources(t *testing.T) {
 	if lines[0] != StartingBadgeStyle.Render("⚠ WILL REMAIN RUNNING AFTER KRANZ EXITS") {
 		t.Fatalf("retained resource heading is not warning-emphasized: %q", lines[0])
 	}
-	if lines[1] != "  "+ServiceNameStyle.Render("external-stack") {
+	if lines[1] != "  "+shutdownValueStyle().Render("external-stack") {
 		t.Fatalf("retained resource name is not bold: %q", lines[1])
 	}
 }

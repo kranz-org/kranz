@@ -26,14 +26,16 @@ make dev
    sample. The memory service holds the allocation for six seconds, then
    releases it for four seconds.
 2. Press `Space` to freeze the rows. Focus `cpu-tree` and press `Enter`
-   to open its live charts and process list. The list shows the service
-   process and both workers. Press `w` to change the chart window.
+   to open its live charts and process list. The list shows the short process
+   names and marks the service process as the root. Press `w` to change the
+   window shown on the time axis.
 3. Press `Esc` to return to the service list. Select `[system] Supervisor`
    and press `Enter` to inspect the runtime supervisor's own process.
 4. Return to the service list and press `l` for Supervisors. Press `Tab`
    to switch from runtime totals to services across local runtimes.
 
-The service list also includes `external-status`, a detached status check.
+Resources opens with active services. Press `f` to show all services.
+The service list includes `external-status`, a detached status check.
 It has no supervised process to measure, so its metrics are unavailable and
 the runtime total is partial.
 

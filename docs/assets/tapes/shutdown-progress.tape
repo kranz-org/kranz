@@ -1,4 +1,4 @@
-# Build first: make build BIN_DIR=bin/docs-demo VERSION=0.20.0
+# Build first: make build BIN_DIR=bin/docs-demo VERSION=0.20.1
 # Regenerate from the repository root: vhs docs/assets/tapes/shutdown-progress.tape
 Output docs/assets/shutdown-progress.gif
 

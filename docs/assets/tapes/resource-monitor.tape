@@ -1,4 +1,4 @@
-# Build first: make build BIN_DIR=bin/docs-demo VERSION=0.20.0
+# Build first: make build BIN_DIR=bin/docs-demo VERSION=0.20.1
 # Regenerate from the repository root: vhs docs/assets/tapes/resource-monitor.tape
 Output docs/assets/resource-monitor.gif
 
@@ -42,6 +42,8 @@ Sleep 7s
 Type "w"
 Sleep 3s
 Escape
+Sleep 2s
+Type "l"
 Sleep 2s
 
 Hide

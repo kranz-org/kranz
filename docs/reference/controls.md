@@ -55,8 +55,8 @@ The viewer stays open during execution and shows the result in either view.
 ### CPU and memory
 
 Press `Ctrl+P` to open Resources. The service table shows lifecycle states
-alongside the latest samples, including queued services, services starting or
-waiting for a readiness probe, and services stopping.
+alongside the latest samples. It opens with active services, including queued
+services, services starting or waiting for readiness, and services stopping.
 
 | Key | Action |
 | --- | --- |
@@ -64,7 +64,7 @@ waiting for a readiness probe, and services stopping.
 | `l` | From a supervisor's services, open Supervisors. From Supervisors, return to the service list you came from. From details, return to the parent list. |
 | `Tab` | Switch between Supervisors and All services at the top level |
 | `Space` | Freeze or resume the list or charts |
-| `f` | Toggle active-only filtering in a service list |
+| `f` | Show all services or return to the active list |
 | `↑` / `↓`, `k` / `j`, mouse wheel | Select a row or scroll process details |
 | `Page Up` / `Page Down`, `Home` / `End` | Scroll by a page or jump to the start or end |
 | `↑` from the first row | Focus the sort header on a live list. Use `←` or `→` to choose a column, `a` or `d` to set ascending or descending order, and `↓` to return to the rows |
@@ -222,7 +222,7 @@ stops process-owned services and only detached services with
 | Key | Action |
 | --- | --- |
 | `Esc` | Hide the progress view and follow shutdown in the dashboard footer |
-| `a` | Request cancellation before the next service stop. Any stop already underway runs to completion |
+| `a` | Cancel shutdown. Stops already in progress finish, and the remaining services keep running |
 | `q` | Quit the TUI and let the runtime finish shutdown |
 
 The footer keeps the available actions after you hide progress. Cancellation

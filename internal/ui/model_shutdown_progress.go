@@ -2,7 +2,7 @@ package ui
 
 import (
 	"errors"
-	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -231,16 +231,22 @@ func (m *Model) renderShutdownProgress() string {
 	if state.preparing {
 		detail = "Waiting for service starts to settle…"
 	} else if state.known {
-		switch state.remaining {
-		case 0:
+		if state.remaining == 0 {
 			detail = "Finishing shutdown…"
-		case 1:
-			detail = "1 service left to stop"
-		default:
-			detail = fmt.Sprintf("%d services left to stop", state.remaining)
+		} else {
+			count := strconv.Itoa(state.remaining)
+			if !state.hidden {
+				count = shutdownValueStyle().Render(count)
+			}
+			suffix := " services left to stop"
+			if state.remaining == 1 {
+				suffix = " service left to stop"
+			}
+			detail = count + suffix
 		}
 	}
 	body := []string{detail}
+	canAbort := !state.legacy && state.intent == "" && (state.preparing || !state.known || state.remaining > 0)
 	var actions []string
 	switch state.intent {
 	case "q":
@@ -248,7 +254,7 @@ func (m *Model) renderShutdownProgress() string {
 	default:
 		if !state.legacy {
 			actions = []string{shutdownBackgroundLabel}
-			if state.preparing || !state.known || state.remaining > 0 {
+			if canAbort {
 				actions = append(actions, shutdownAbortLabel)
 			}
 		}
@@ -257,6 +263,9 @@ func (m *Model) renderShutdownProgress() string {
 		status := append(body, actions...)
 		footer := ansi.Truncate(strings.Join(status, "  "), m.width, "…")
 		return m.renderDashboard(renderModalShortcuts(footer, ContextBarStyle))
+	}
+	if canAbort {
+		body = append(body, "Stops already in progress will finish.")
 	}
 	actions = append(actions, shutdownHideLabel)
 	content := m.renderConfirmationModal("Stopping services", body, actions...)

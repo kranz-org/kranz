@@ -81,6 +81,7 @@ func readResourceProcesses() (map[int]resourceProcess, error) {
 			pid:      int(pid),
 			parent:   int(entry.Eproc.Ppid),
 			group:    int(entry.Eproc.Pgid),
+			name:     unix.ByteSliceToString(entry.Proc.P_comm[:]),
 			identity: fmt.Sprintf("darwin-start:%d.%06d", start.Sec, start.Usec),
 		}
 		// The table retains ancestry even when task metrics are inaccessible.

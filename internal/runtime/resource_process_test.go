@@ -27,4 +27,7 @@ func TestResourceProcessSnapshotMatchesCurrentProcess(t *testing.T) {
 	if !process.cpuValid || !process.rssValid || process.rss == 0 {
 		t.Fatal("process snapshot is missing current process CPU or RSS")
 	}
+	if process.name == "" {
+		t.Fatal("process snapshot is missing the current short process name")
+	}
 }

@@ -251,7 +251,7 @@ func resourceOwnership(processes map[int]resourceProcess, previous map[int]resou
 	}
 	owned := make(map[string][]resourceProcess, len(targets)+1)
 	next := make(map[int]resourceBaseline)
-	claim := func(pid int, key, launch string) bool {
+	claim := func(pid int, key, launch string, root bool) bool {
 		process, ok := processes[pid]
 		if !ok || process.identity == "" {
 			return false
@@ -259,11 +259,12 @@ func resourceOwnership(processes map[int]resourceProcess, previous map[int]resou
 		if _, assigned := next[pid]; assigned {
 			return false
 		}
+		process.root = root
 		next[pid] = resourceBaseline{process: process, owner: key, launch: launch}
 		owned[key] = append(owned[key], process)
 		return true
 	}
-	claim(supervisor, supervisorSeries, "")
+	claim(supervisor, supervisorSeries, "", true)
 	valid := make([]service.ResourceTarget, 0, len(targets))
 	for _, target := range targets {
 		if target.Detached || target.PID <= 0 || target.Fingerprint == "" {
@@ -283,7 +284,7 @@ func resourceOwnership(processes map[int]resourceProcess, previous map[int]resou
 			}
 			continue
 		}
-		if root.identity == target.Fingerprint && claim(target.PID, key, target.Fingerprint) {
+		if root.identity == target.Fingerprint && claim(target.PID, key, target.Fingerprint, true) {
 			valid = append(valid, target)
 		}
 	}
@@ -292,7 +293,7 @@ func resourceOwnership(processes map[int]resourceProcess, previous map[int]resou
 		// ProcessManager sets the initial group to the child PID. That group
 		// may outlive the leader or coexist with descendants that change group.
 		for _, pid := range groups[target.PID] {
-			claim(pid, key, target.Fingerprint)
+			claim(pid, key, target.Fingerprint, false)
 		}
 	}
 	for _, target := range valid {
@@ -300,7 +301,7 @@ func resourceOwnership(processes map[int]resourceProcess, previous map[int]resou
 		for i := 0; i < len(owned[key]); i++ {
 			parent := owned[key][i]
 			for _, pid := range children[parent.pid] {
-				claim(pid, key, target.Fingerprint)
+				claim(pid, key, target.Fingerprint, false)
 			}
 		}
 	}
@@ -318,7 +319,7 @@ func measuredResources(processes []resourceProcess, previous map[int]resourceBas
 	var rss uint64
 	cpuValid, rssValid := elapsed > 0, true
 	for _, observed := range processes {
-		process := resource.Process{PID: observed.pid}
+		process := resource.Process{PID: observed.pid, Name: observed.name, Root: observed.root}
 		old, ok := previous[observed.pid]
 		if elapsed > 0 && observed.cpuValid && ok && old.process.cpuValid &&
 			old.owner == key && old.launch == launch && old.process.identity == observed.identity && observed.cpuNS >= old.process.cpuNS {

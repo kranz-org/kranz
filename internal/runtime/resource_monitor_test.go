@@ -45,6 +45,14 @@ func TestResourceMonitorOwnsChildrenAndRejectsPIDReuse(t *testing.T) {
 	if now.cpu == nil || *now.cpu != 200 || now.rss == nil || *now.rss != 31 {
 		t.Fatalf("expected 200%% CPU and 31 bytes, got %+v", now)
 	}
+	for _, process := range now.processes {
+		if process.Root != (process.PID == targets[0].PID) {
+			t.Fatal("only the tracked service process should be marked as root")
+		}
+	}
+	if self := measuredResources(owned[supervisorSeries], baseline, supervisorSeries, "", time.Second); !self.processes[0].Root {
+		t.Fatal("the supervisor's own process should be marked as root")
+	}
 	processes[11] = process(11, 10, 10, "reused child", uint64(20*time.Second), 7)
 	owned, _ = resourceOwnership(processes, baseline, targets, 5)
 	if reused := measuredResources(owned[key], baseline, key, "leader", time.Second); reused.cpu != nil {
@@ -261,7 +269,7 @@ func TestResourceRPCSelectsSupervisorSeparatelyFromServiceName(t *testing.T) {
 			resourceSeriesInfo: resourceSeriesInfo{Key: item.key, Kind: item.kind, Name: item.name},
 			readings:           []resourceReading{{Start: at - int64(time.Second), End: at, Flags: resourceCPU | resourceRSS, CPU: 10, RSS: 4096}},
 			current: [4]resourceLiveSample{{at: at, resourceCurrent: resourceCurrent{
-				state: "running", processes: []resource.Process{{PID: item.pid}},
+				state: "running", processes: []resource.Process{{PID: item.pid, Name: "runner", Root: true}},
 			}}},
 		}
 	}
@@ -270,14 +278,16 @@ func TestResourceRPCSelectsSupervisorSeparatelyFromServiceName(t *testing.T) {
 	selected, err := host.resourceResponse(resource.Options{AsOf: asOf, Supervisor: true, Window: time.Minute})
 	row := selected.Snapshot.Supervisor
 	if err != nil || selected.SelectorError != nil || len(selected.Snapshot.Rows) != 0 || row == nil || row.Kind != supervisorSeries ||
-		len(row.Processes) != 1 || row.Processes[0].PID != 6100 || len(row.History) != 1 || row.AverageCPU == nil || *row.AverageCPU != 10 {
+		len(row.Processes) != 1 || row.Processes[0].PID != 6100 || row.Processes[0].Name != "" || row.Processes[0].Root ||
+		len(row.History) != 1 || row.AverageCPU == nil || *row.AverageCPU != 10 {
 		t.Fatalf("supervisor detail = %+v, %v", selected, err)
 	}
 
-	service, err := host.resourceResponse(resource.Options{AsOf: asOf, Service: "Supervisor", Detail: true})
+	service, err := host.resourceResponse(resource.Options{AsOf: asOf, Service: "Supervisor", Detail: true, ProcessIdentity: true})
 	rows := service.Snapshot.Rows
 	if err != nil || service.SelectorError != nil || service.Snapshot.Supervisor != nil || len(rows) != 1 ||
-		rows[0].Kind != "service" || len(rows[0].Processes) != 1 || rows[0].Processes[0].PID != 7100 {
+		rows[0].Kind != "service" || len(rows[0].Processes) != 1 || rows[0].Processes[0].PID != 7100 ||
+		rows[0].Processes[0].Name != "runner" || !rows[0].Processes[0].Root {
 		t.Fatalf("service detail = %+v, %v", service, err)
 	}
 

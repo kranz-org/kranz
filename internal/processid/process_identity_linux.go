@@ -3,6 +3,7 @@
 package processid
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"strconv"
@@ -21,15 +22,22 @@ func linuxProcessFields(pid int) ([]string, error) {
 
 // ParseLinuxStatFields returns the fields after the PID and command name.
 func ParseLinuxStatFields(pid int, data []byte) ([]string, error) {
-	end := strings.LastIndex(string(data), ") ")
-	if end < 0 {
-		return nil, fmt.Errorf("invalid proc stat for %d", pid)
+	_, fields, err := ParseLinuxStat(pid, data)
+	return fields, err
+}
+
+// ParseLinuxStat returns the kernel command name and the fields after it.
+func ParseLinuxStat(pid int, data []byte) (string, []string, error) {
+	start := bytes.IndexByte(data, '(')
+	end := bytes.LastIndex(data, []byte(") "))
+	if start < 0 || end <= start {
+		return "", nil, fmt.Errorf("invalid proc stat for %d", pid)
 	}
-	fields := strings.Fields(string(data)[end+2:])
+	fields := strings.Fields(string(data[end+2:]))
 	if len(fields) <= 19 {
-		return nil, fmt.Errorf("short proc stat for %d", pid)
+		return "", nil, fmt.Errorf("short proc stat for %d", pid)
 	}
-	return fields, nil
+	return string(data[start+1 : end]), fields, nil
 }
 
 func Identity(pid int) (int, string, error) {

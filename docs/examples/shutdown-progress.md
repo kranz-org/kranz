@@ -26,7 +26,7 @@ make dev
    `store`.
 2. While `api` is stopping, press `Esc` to move progress and the available
    actions into the dashboard footer.
-3. Press `a` before `api` finishes stopping to cancel the rest of shutdown.
+3. Press `a` (**Cancel shutdown**) before `api` finishes stopping.
    The runtime finishes the stop already under way and returns to the
    dashboard with `api` stopped and `store` still running.
 
