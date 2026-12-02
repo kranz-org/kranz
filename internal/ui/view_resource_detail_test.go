@@ -57,7 +57,7 @@ func TestResourceDetailShowsScaledTrendsAndKeepsProcessesScrollable(t *testing.T
 		}
 	}
 	start, middle, now, events := strings.Index(first, "-60s"), strings.Index(first, "-30s"), strings.Index(first, "now"), strings.Index(first, "Events")
-	if start < 0 || !(start < middle && middle < now && now < events) || strings.Contains(first[start:now], "\n") {
+	if start < 0 || middle <= start || now <= middle || events <= now || strings.Contains(first[start:now], "\n") {
 		t.Fatal("time ticks should share a row above the event track")
 	}
 	profile := lipgloss.ColorProfile()
