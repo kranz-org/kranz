@@ -103,6 +103,12 @@ func (m *Model) handleNormalKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if key.Matches(msg, m.keys.Resources) {
 		return m, m.openResources()
 	}
+	if key.Matches(msg, m.keys.ServiceUsage) {
+		if svc := m.serviceInDetails(); svc != nil {
+			return m, m.openResourceView(resourceLocation{group: "service", service: svc.Name}, nil)
+		}
+		return m, nil
+	}
 	if key.Matches(msg, m.keys.LogTool) {
 		return m, m.toggleLogCommand()
 	}

@@ -295,7 +295,7 @@ func (m *Model) resourceFooter(width, budget int) ([]string, []mouseKeyBinding) 
 func (m *Model) resourceFooterBindings(sortHeader, reserveOpen bool) ([]mouseKeyBinding, []mouseKeyBinding) {
 	state := &m.resources
 	close := mouseKeyBinding{label: "[Esc] Close", key: "esc"}
-	if state.showDetail() {
+	if state.showDetail() && len(state.parents) > 0 {
 		close.label = "[Esc] Services"
 	}
 	var navigation, controls []mouseKeyBinding

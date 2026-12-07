@@ -139,12 +139,15 @@ Press `Ctrl+P` to open Resources. Compare current CPU and resident memory
 to show all services or return to the active list. From the first row, press
 `↑` to choose a sort column.
 
-Select a service or the `[system] Supervisor` row and press `Enter` to see
-its process list and recent charts. Process rows show the short system process
-name and mark the root PID. Press `w` to change the chart window. The time
-axis sits above the event track. Measurements from a previous runtime session
-can appear in the same window. The `┆ runtime start` marker shows where the
-current session began.
+From the dashboard, press `Shift+P` to open resource details for the focused
+service. Press `Esc` to return directly to the dashboard.
+
+In the Resources list, select a service or the `[system] Supervisor` row and
+press `Enter` to see its process list and recent charts. Process rows show the
+short system process name and mark the root PID. Press `w` to change the chart
+window. The time axis sits above the event track. Measurements from a previous
+runtime session can appear in the same window. The `┆ runtime start` marker
+shows where the current session began.
 
 <div class="demo-frame">
 
@@ -294,6 +297,7 @@ the recovery actions.
 | `p` | Switch to another local Kranz runtime |
 | `m` | Open the configuration map |
 | `Ctrl+P` | Open Resources for CPU and memory |
+| `Shift+P` | Open resource details for the focused service |
 | `Ctrl+T` | Open the theme and appearance picker |
 | `Ctrl+L` | Reload configuration |
 | `?` | Open help |

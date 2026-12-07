@@ -304,7 +304,7 @@ func TestConfigMapFrameContract(t *testing.T) {
 func TestConfigMapShortcutIsDiscoverableInHelp(t *testing.T) {
 	found := false
 	for _, section := range helpSections() {
-		if section.title != "APPLICATION" {
+		if section.title != "OPEN VIEWS" {
 			continue
 		}
 		for _, entry := range section.entries {

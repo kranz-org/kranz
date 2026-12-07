@@ -316,6 +316,16 @@ func (m *Model) focusedTagRow() (tagListRow, bool) {
 	return rows[m.tagCursor], true
 }
 
+func (m *Model) serviceInDetails() *app.ServiceSnapshot {
+	if m.listMode == listTags {
+		return m.focusedTagService()
+	}
+	if m.focusedAction != nil || m.focusedActionGroup != "" {
+		return nil
+	}
+	return m.FocusedService()
+}
+
 func (m *Model) focusedTagService() *app.ServiceSnapshot {
 	row, ok := m.focusedTagRow()
 	if !ok {

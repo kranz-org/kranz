@@ -82,11 +82,15 @@ type resourceResultMsg struct {
 }
 
 func (m *Model) openResources() tea.Cmd {
+	return m.openResourceView(resourceLocation{group: "service"}, []resourceLocation{{all: true, group: "runtime"}})
+}
+
+func (m *Model) openResourceView(location resourceLocation, parents []resourceLocation) tea.Cmd {
 	state := &m.resources
 	state.cancelRead()
 	m.resources = resourceView{
-		resourceLocation: resourceLocation{group: "service"},
-		parents:          []resourceLocation{{all: true, group: "runtime"}},
+		resourceLocation: location,
+		parents:          parents,
 		activeOnly:       true,
 		generation:       state.generation + 1,
 	}

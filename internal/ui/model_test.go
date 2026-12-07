@@ -829,7 +829,11 @@ func TestHelpWrapsDescriptionsAndScrollsWithoutTruncatingThem(t *testing.T) {
 		t.Fatalf("help became unnecessarily narrow: widest line = %d", widest)
 	}
 	lastSection := -1
-	for _, section := range []string{"NAVIGATION", "SERVICES & ACTIONS", "LOGS & RUN HISTORY", "LOG SEARCH", "APPEARANCE", "APPLICATION"} {
+	for _, section := range []string{
+		"OPEN VIEWS", "NAVIGATION", "SERVICES & ACTIONS", "ACTION PARAMETERS",
+		"PARAMETER FORM", "DEPENDENCY VIEWER", "RESOURCES", "LOGS & RUN HISTORY",
+		"RUN LIST", "LOG SEARCH", "SELECT & COPY LOGS", "APPEARANCE", "APPLICATION",
+	} {
 		index := strings.Index(body, section)
 		if index <= lastSection {
 			t.Fatalf("help section %q missing or out of order:\n%s", section, body)
@@ -839,6 +843,11 @@ func TestHelpWrapsDescriptionsAndScrollsWithoutTruncatingThem(t *testing.T) {
 
 	model.mode = ModeHelp
 	initial := ansi.Strip(model.renderHelpView())
+	for _, shortcut := range []string{"Ctrl+P", "Shift+P"} {
+		if !strings.Contains(initial, shortcut) {
+			t.Fatalf("resource shortcut %q is missing from the first help page", shortcut)
+		}
+	}
 	if !strings.Contains(initial, "[↑/k] Up") || !strings.Contains(initial, "[↓/j] Down") || lipgloss.Height(model.renderHelpView()) != model.height {
 		t.Fatalf("scrollable help layout is invalid:\n%s", initial)
 	}

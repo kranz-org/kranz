@@ -36,14 +36,10 @@ func (m *Model) detailProcessKey(svc *app.ServiceSnapshot) detailProcessKey {
 
 func (m *Model) refreshDetailProcesses() tea.Cmd {
 	read := &m.detailProcesses
-	if read.busy || m.mode != ModeNormal || m.exiting || m.shutdownProgress != nil ||
-		m.listMode == listServices && (m.focusedAction != nil || m.focusedActionGroup != "") {
+	if read.busy || m.mode != ModeNormal || m.exiting || m.shutdownProgress != nil {
 		return nil
 	}
-	svc := m.FocusedService()
-	if m.listMode == listTags {
-		svc = m.focusedTagService()
-	}
+	svc := m.serviceInDetails()
 	if svc == nil || svc.State.PID <= 0 || svc.Config.IsDetached() {
 		return nil
 	}

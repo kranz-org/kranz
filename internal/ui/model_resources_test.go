@@ -483,6 +483,45 @@ func TestResourceModalShortcutAndMouse(t *testing.T) {
 	}
 }
 
+func TestFocusedServiceResourceShortcutClosesDirectly(t *testing.T) {
+	m := newTestModel()
+	defer m.Shutdown()
+	m.ready, m.width, m.height = true, 120, 30
+	m.focused = 1
+	focused := m.FocusedService()
+	api := &resourceWindowTestAPI{API: m.app, snapshot: resource.Snapshot{
+		Rows: []resource.Row{{Service: focused.Name, Processes: []resource.Process{{PID: 7100}}}},
+	}}
+	m.app = api
+	for _, shortcut := range []string{"P", "З"} {
+		_, open := m.handleKeyMsg(keyMessage(shortcut))
+		if open == nil || m.mode != ModeResources || m.resources.service != focused.Name ||
+			m.resources.runtime != "" || len(m.resources.parents) != 0 {
+			t.Fatalf("%s should open the focused service in the current runtime directly", shortcut)
+		}
+		m.handleResourceResult(open().(resourceResultMsg))
+		if api.options.Service != focused.Name || !api.options.Detail {
+			t.Fatalf("shortcut requested the wrong resources: %+v", api.options)
+		}
+		if view := ansi.Strip(m.View()); !strings.Contains(view, "7100") ||
+			!strings.Contains(view, "[Esc] Close") || strings.Contains(view, "[Esc] Services") {
+			t.Fatal("direct detail should show process data and a Close shortcut")
+		}
+		if shortcut == "P" {
+			m.handleKeyMsg(keyMessage("esc"))
+		} else {
+			clickRenderedText(t, m, "[Esc] Close")
+		}
+		if m.mode != ModeNormal || m.FocusedService() != focused {
+			t.Fatal("closing direct detail should return to the same service on the dashboard")
+		}
+	}
+	m.focused = -1
+	if _, open := m.handleKeyMsg(keyMessage("P")); open != nil || m.mode != ModeNormal {
+		t.Fatal("shortcut should leave the dashboard open when there is no focused service")
+	}
+}
+
 func TestResourceOverviewNavigation(t *testing.T) {
 	m := newTestModel()
 	m.openResources()
