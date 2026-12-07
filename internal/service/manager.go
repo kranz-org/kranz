@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -291,6 +292,13 @@ func (m *Manager) ApplyConfig(next *config.Config) (ReloadResult, error) {
 			acceptedRuntime := svc.Config
 			acceptedRuntime.Ports = append([]int(nil), incoming.Ports...)
 			acceptedRuntime.DetectPorts = incoming.DetectPorts
+			if name == nextName {
+				acceptedRuntime.Actions = incoming.Actions
+				acceptedRuntime.ActionOrder = incoming.ActionOrder
+				retainPendingServiceProvenance(accepted, currentConfig, identity.ID, name)
+			} else {
+				retainManagerProvenance(accepted, currentConfig, identity.ID)
+			}
 			accepted.Services[name] = acceptedRuntime
 			currentPorts, currentDetect := svc.PortConfig()
 			if !slices.Equal(currentPorts, incoming.Ports) || !reflect.DeepEqual(currentDetect, incoming.DetectPorts) {
@@ -299,7 +307,6 @@ func (m *Manager) ApplyConfig(next *config.Config) (ReloadResult, error) {
 			}
 			accepted.ServiceMetadata[name] = identity
 			retainManagerSource(accepted, currentConfig, identity.SourceID)
-			retainManagerProvenance(accepted, currentConfig, identity.ID)
 			accepted.ServiceOrder = managerAppendUnique(accepted.ServiceOrder, name)
 			kind := "update"
 			if name != nextName {
@@ -386,6 +393,23 @@ func retainManagerProvenance(target, current *config.Config, serviceID string) {
 	removeManagerProvenance(target, serviceID)
 	for _, entry := range current.Provenance {
 		if entry.ServiceID == serviceID {
+			target.Provenance = append(target.Provenance, entry)
+		}
+	}
+}
+
+// Preserve the newly applied action fields while restoring the provenance of
+// the running service definition.
+func retainPendingServiceProvenance(target, current *config.Config, serviceID, name string) {
+	actionPath := "services." + name + ".actions"
+	isActionField := func(entry config.FieldProvenance) bool {
+		return entry.FieldPath == actionPath || strings.HasPrefix(entry.FieldPath, actionPath+".")
+	}
+	target.Provenance = slices.DeleteFunc(target.Provenance, func(entry config.FieldProvenance) bool {
+		return entry.ServiceID == serviceID && !isActionField(entry)
+	})
+	for _, entry := range current.Provenance {
+		if entry.ServiceID == serviceID && !isActionField(entry) {
 			target.Provenance = append(target.Provenance, entry)
 		}
 	}

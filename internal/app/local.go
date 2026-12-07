@@ -205,7 +205,8 @@ func (l *Local) compositionRequest() *CompositionRequest {
 func (l *Local) snapshotOf(svc *service.Service) *ServiceSnapshot {
 	identity := l.manager.ServiceIdentity(svc.Name)
 	sourcePath := ""
-	for _, source := range l.manager.Config().Sources {
+	effective := l.manager.Config()
+	for _, source := range effective.Sources {
 		if source.ID == identity.SourceID {
 			sourcePath = source.DisplayPath
 			break
@@ -226,6 +227,9 @@ func (l *Local) snapshotOf(svc *service.Service) *ServiceSnapshot {
 	}
 	visibleConfig := svc.Config
 	visibleConfig.Ports, visibleConfig.DetectPorts = svc.PortConfig()
+	if owner, ok := effective.Services[svc.Name]; ok {
+		visibleConfig.Actions, visibleConfig.ActionOrder = owner.Actions, owner.ActionOrder
+	}
 	snapshot := &ServiceSnapshot{
 		ID:              identity.ID,
 		Name:            svc.Name,

@@ -928,6 +928,68 @@ func TestManualConfigReloadReconcilesModel(t *testing.T) {
 	}
 }
 
+func TestComposedReloadShowsNewActionsWhileServiceUpdateIsPending(t *testing.T) {
+	directory := t.TempDir()
+	root := filepath.Join(directory, "kranz.yaml")
+	child := filepath.Join(directory, "backend.yaml")
+	write := func(path, contents string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(root, "project: Reload Test\ninclude: [{path: backend.yaml}]\n")
+	write(child, "services:\n  api:\n    command: sleep 60\n    actions:\n      check: {command: 'true'}\n")
+	options := config.LoadOptions{Directory: directory}
+	cfg, err := config.Compose(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := app.NewLocal(cfg, nil, app.Options{LoadOptions: &options})
+	model := NewModelWithOptions(cfg, "test", ModelOptions{App: local})
+	defer model.Shutdown()
+	if err := local.StartServicesContext(t.Context(), []string{"api"}); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := local.Service("api")
+	if !model.toggleFocusedActionOwner() {
+		t.Fatal("could not expand service actions")
+	}
+
+	write(child, "services:\n  api:\n    command: sleep 61\n    actions:\n      verify: {command: 'true'}\n      check: {command: 'true'}\n")
+	_, reload := model.Update(tea.KeyMsg{Type: tea.KeyCtrlL})
+	if reload == nil {
+		t.Fatal("Ctrl+L did not schedule a reload")
+	}
+	message, ok := reload().(configReloadMsg)
+	if !ok || message.err != nil || len(message.result.Pending) != 1 {
+		t.Fatalf("expected one pending service update, got %#v", message)
+	}
+	model.Update(message)
+
+	rows := model.serviceListRows()
+	if len(rows) != 3 || rows[1].Action.Name != "verify" || rows[2].Action.Name != "check" {
+		t.Fatal("the expanded list did not show the reloaded actions in YAML order")
+	}
+	after, _ := local.Service("api")
+	if after.Config.Command != "sleep 60" || after.State.PID != before.State.PID {
+		t.Fatal("reload changed the running process")
+	}
+	if got := after.Config.ActionNames(); !reflect.DeepEqual(got, []string{"verify", "check"}) {
+		t.Fatalf("service snapshot action order = %v", got)
+	}
+	fields := make(map[string]any)
+	for _, entry := range local.Config().Provenance {
+		fields[entry.FieldPath] = entry.EffectiveValue
+	}
+	if fields["services.api.command"] != "sleep 60" || fields["services.api.actions.verify.command"] != "true" {
+		t.Fatalf("command provenance does not match the accepted config: %v", fields)
+	}
+	if _, err := local.RunAction(t.Context(), rows[1].Action); err != nil {
+		t.Fatalf("new action could not be run: %v", err)
+	}
+}
+
 func TestExternalConfigReloadReconcilesModelWithoutOpeningModal(t *testing.T) {
 	directory := t.TempDir()
 	path := filepath.Join(directory, "kranz.yaml")
