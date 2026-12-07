@@ -929,6 +929,7 @@ func TestManualConfigReloadReconcilesModel(t *testing.T) {
 }
 
 func TestComposedReloadShowsNewActionsWhileServiceUpdateIsPending(t *testing.T) {
+	t.Setenv("TERM", "dumb")
 	directory := t.TempDir()
 	root := filepath.Join(directory, "kranz.yaml")
 	child := filepath.Join(directory, "backend.yaml")
@@ -961,8 +962,12 @@ func TestComposedReloadShowsNewActionsWhileServiceUpdateIsPending(t *testing.T) 
 	if reload == nil {
 		t.Fatal("Ctrl+L did not schedule a reload")
 	}
-	message, ok := reload().(configReloadMsg)
-	if !ok || message.err != nil || len(message.result.Pending) != 1 {
+	event := reload()
+	message, ok := event.(configReloadMsg)
+	if !ok {
+		t.Fatalf("Ctrl+L returned %T, want configReloadMsg", event)
+	}
+	if message.err != nil || len(message.result.Pending) != 1 {
 		t.Fatalf("expected one pending service update, got %#v", message)
 	}
 	model.Update(message)
