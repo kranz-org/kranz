@@ -144,7 +144,7 @@ func QueryResources(ctx context.Context, registry *Registry, current app.API, op
 				noMatch = failure
 				continue
 			}
-			return resource.Snapshot{}, failure
+			return snapshots[i], failure
 		}
 		found += len(snapshots[i].Rows)
 	}
