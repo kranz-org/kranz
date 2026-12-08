@@ -31,8 +31,8 @@ func TestResourceDetailCyclesHistoryWithoutChangingRefresh(t *testing.T) {
 	api := &resourceWindowTestAPI{API: m.app}
 	m.app = api
 	m.mode, m.ready, m.width, m.height = ModeResources, true, 90, 30
-	help := ansi.Strip(strings.Join(m.helpBodyLines(), "\n"))
-	if !strings.Contains(help, "Cycle the resource history window (1m / 2m / 5m / 10m / 1h)") {
+	help := ansi.Strip(strings.Join(searchHelpLines(helpSections(), "history window", m.helpWidth()), "\n"))
+	if !strings.Contains(strings.Join(strings.Fields(help), " "), "Cycle the resource history window (1m / 2m / 5m / 10m / 1h)") {
 		t.Fatal("help should show the available resource history windows")
 	}
 	state := &m.resources

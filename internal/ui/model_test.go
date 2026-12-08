@@ -803,6 +803,7 @@ func TestHelpWrapsDescriptionsAndScrollsWithoutTruncatingThem(t *testing.T) {
 	model := newTestModel()
 	defer model.Shutdown()
 	model.width, model.height, model.ready = 80, 24, true
+	model.showHelpTopic(0)
 	body := ansi.Strip(strings.Join(model.helpBodyLines(), "\n"))
 	for _, description := range []string{
 		"Focus Services, Details, or Logs; 1 toggles Services/Tags when already focused",
@@ -828,37 +829,156 @@ func TestHelpWrapsDescriptionsAndScrollsWithoutTruncatingThem(t *testing.T) {
 	if widest < 60 {
 		t.Fatalf("help became unnecessarily narrow: widest line = %d", widest)
 	}
+	model.help.page = helpContents
+	contents := ansi.Strip(strings.Join(model.helpBodyLines(), "\n"))
+	model.help.page = helpTopic
 	lastSection := -1
 	for _, section := range []string{
-		"OPEN VIEWS", "NAVIGATION", "SERVICES & ACTIONS", "ACTION PARAMETERS",
-		"PARAMETER FORM", "DEPENDENCY VIEWER", "RESOURCES", "LOGS & RUN HISTORY",
-		"RUN LIST", "LOG SEARCH", "SELECT & COPY LOGS", "APPEARANCE", "APPLICATION",
+		"Open views", "Navigation", "Services & actions", "Action parameters",
+		"Parameter form", "Dependency viewer", "Resources", "Logs & run history",
+		"Run list", "Log search", "Select & copy logs", "Appearance picker", "Application",
 	} {
-		index := strings.Index(body, section)
+		index := strings.Index(contents, section+"  ")
 		if index <= lastSection {
-			t.Fatalf("help section %q missing or out of order:\n%s", section, body)
+			t.Fatalf("help section %q missing or out of order:\n%s", section, contents)
 		}
 		lastSection = index
 	}
 
 	model.mode = ModeHelp
 	initial := ansi.Strip(model.renderHelpView())
+	title, heading := strings.Index(initial, "Open views"), strings.Index(initial, "Monitoring")
+	if title < 0 || heading < title || strings.Count(initial[title:heading], "\n") != 2 {
+		t.Fatalf("expected one blank row before the first group in the topic:\n%s", initial)
+	}
 	for _, shortcut := range []string{"Ctrl+P", "Shift+P"} {
 		if !strings.Contains(initial, shortcut) {
 			t.Fatalf("resource shortcut %q is missing from the first help page", shortcut)
 		}
 	}
-	if !strings.Contains(initial, "[↑/k] Up") || !strings.Contains(initial, "[↓/j] Down") || lipgloss.Height(model.renderHelpView()) != model.height {
+	if !strings.Contains(initial, "[Esc] Sections") || !strings.Contains(initial, "[/] Search") || lipgloss.Height(model.renderHelpView()) != model.height {
 		t.Fatalf("scrollable help layout is invalid:\n%s", initial)
 	}
-	if got := model.helpVisibleBodyHeight(); got != 8 {
-		t.Fatalf("help visible body height = %d, want compact 8 rows at terminal height 24", got)
+	for index, section := range helpSections() {
+		if section.title == "Resources" {
+			model.showHelpTopic(index)
+			break
+		}
+	}
+	resources := ansi.Strip(strings.Join(model.helpBodyLines(), "\n"))
+	offset := -1
+	for _, heading := range []string{"Navigate", "Live updates and charts", "Filter and sort"} {
+		index := strings.Index(resources, heading+"\n")
+		if index <= offset {
+			t.Fatalf("Resources group %q is missing or out of order:\n%s", heading, resources)
+		}
+		offset = index
+	}
+	matches := ansi.Strip(strings.Join(searchHelpLines(helpSections(), "filter and sort", model.helpWidth()), "\n"))
+	if !strings.Contains(matches, "Toggle active-only filtering") || strings.Contains(matches, "Pause or resume") {
+		t.Fatalf("group search should find commands from the matching group:\n%s", matches)
+	}
+
+	model.width = 42
+	model.showHelpTopic(2)
+	if model.maxHelpOffset() == 0 {
+		t.Fatal("the long services topic should scroll in a narrow terminal")
 	}
 	for range model.maxHelpOffset() {
 		_, _ = model.handleKeyMsg(tea.KeyMsg{Type: tea.KeyDown})
 	}
-	if model.helpOffset != model.maxHelpOffset() {
-		t.Fatalf("help offset = %d, want %d", model.helpOffset, model.maxHelpOffset())
+	if model.help.offset != model.maxHelpOffset() {
+		t.Fatalf("help offset = %d, want %d", model.help.offset, model.maxHelpOffset())
+	}
+}
+
+func TestHelpSectionsAndLiveSearch(t *testing.T) {
+	m := newTestModel()
+	defer m.Shutdown()
+	m.ready, m.width, m.height = true, 80, 24
+	m.handleKeyMsg(keyMessage("?"))
+	view := func() string { return ansi.Strip(m.View()) }
+
+	initial := view()
+	title, search := strings.Index(initial, "Kranz Help"), strings.Index(initial, "Search Keys")
+	if title < 0 || search < title || strings.Count(initial[title:search], "\n") != 2 {
+		t.Fatalf("expected one blank row between the help title and search:\n%s", initial)
+	}
+	if got := initial; m.help.page != helpContents || !strings.Contains(got, "Search Keys, commands or sections") ||
+		!strings.Contains(got, "Open views") || !strings.Contains(got, "Panels, tabs and focus") ||
+		!strings.Contains(got, "[Enter] Open") {
+		t.Fatalf("help should open the section list with its search field ready:\n%s", got)
+	}
+	m.handleKeyMsg(keyMessage("p"))
+	if got := view(); m.help.page != helpSearch || !strings.Contains(got, "Switch to another local Kranz runtime") {
+		t.Fatal("typing in the section list should search immediately")
+	}
+	m.handleKeyMsg(keyMessage("ctrl+u"))
+	if m.help.page != helpContents {
+		t.Fatal("clearing a search started from the list should show the full section list")
+	}
+	m.handleKeyMsg(keyMessage("down"))
+	m.handleKeyMsg(keyMessage("enter"))
+	if got := view(); m.help.page != helpTopic || !strings.Contains(got, "Navigation") ||
+		strings.Contains(got, "Open the Resources list") {
+		t.Fatal("Enter should open the selected topic")
+	}
+
+	clickRenderedText(t, m, "[/] Search")
+	m.handleKeyMsg(keyMessage("SHIFT+P"))
+	if got := view(); m.help.page != helpSearch || !strings.Contains(got, "Shift+P") ||
+		!strings.Contains(got, "Show CPU, memory and PIDs") || strings.Contains(got, "Open the Resources list") {
+		t.Fatalf("search should find a shortcut in another topic and omit unrelated entries:\n%s", got)
+	}
+	m.handleKeyMsg(keyMessage("ctrl+u"))
+	m.handleKeyMsg(keyMessage("p"))
+	if got := view(); !strings.Contains(got, "Switch to another local Kranz runtime") || strings.Contains(got, "Shift+P") {
+		t.Fatal("an exact shortcut should show only its bindings")
+	}
+	m.handleKeyMsg(keyMessage("ctrl+u"))
+	m.handleKeyMsg(keyMessage("interval refresh"))
+	if got := view(); !strings.Contains(got, "Resources") || !strings.Contains(got, "Cycle the refresh interval") {
+		t.Fatal("search should match description words in either order")
+	}
+	m.handleKeyMsg(keyMessage("ctrl+u"))
+	m.handleKeyMsg(keyMessage("no-such-shortcut"))
+	if got := view(); !strings.Contains(got, "No matching shortcuts.") {
+		t.Fatal("search should show a clear no-results state")
+	}
+	m.handleKeyMsg(keyMessage("esc"))
+	if got := view(); m.help.page != helpTopic || !strings.Contains(got, "Navigation") {
+		t.Fatal("Esc in search should return to the previous topic")
+	}
+	clickRenderedText(t, m, "[Esc] Sections")
+	if got := view(); m.help.page != helpContents || !strings.Contains(got, "› Navigation") ||
+		!strings.Contains(got, "[Esc] Close") {
+		t.Fatal("Esc from a topic should return to its selected row in the section list")
+	}
+	clickRenderedText(t, m, "Filter and highlight")
+	if got := view(); m.help.page != helpTopic || !strings.Contains(got, "Open regex search") {
+		t.Fatal("clicking anywhere on a topic row should open it")
+	}
+	m.handleKeyMsg(keyMessage("esc"))
+	if got := view(); m.help.page != helpContents || !strings.Contains(got, "› Log search") {
+		t.Fatal("Esc should keep the topic selected in the section list")
+	}
+	m.handleKeyMsg(keyMessage("esc"))
+	if m.mode != ModeNormal {
+		t.Fatal("Esc in the section list should close help")
+	}
+}
+
+func TestHelpKeepsSelectedSectionVisibleInShortTerminal(t *testing.T) {
+	m := newTestModel()
+	defer m.Shutdown()
+	m.ready, m.width, m.height = true, 42, 18
+	m.openHelp()
+	for range len(helpSections()) {
+		m.handleHelpKeys(keyMessage("down"))
+	}
+	got := ansi.Strip(m.View())
+	if !strings.Contains(got, "› Application") || !strings.Contains(got, "[Esc] Close") {
+		t.Fatalf("the menu should show its selected topic and footer on a short terminal:\n%s", got)
 	}
 }
 
@@ -871,6 +991,7 @@ func TestHelpUsesOneWideColumnAndRespectsTerminalBackground(t *testing.T) {
 	}, "test", ModelOptions{DarkBackground: &dark})
 	defer model.Shutdown()
 	model.width, model.height, model.ready = 120, 32, true
+	model.showHelpTopic(0)
 
 	widest := 0
 	for _, line := range model.helpBodyLines() {
@@ -883,8 +1004,8 @@ func TestHelpUsesOneWideColumnAndRespectsTerminalBackground(t *testing.T) {
 	if widest < 74 || widest > 78 {
 		t.Fatalf("help body width = %d, want compact 74–78 cell range", widest)
 	}
-	if got := model.helpVisibleBodyHeight(); got != 16 {
-		t.Fatalf("help visible body height = %d, want 16 at terminal height 32", got)
+	if got := model.helpVisibleBodyHeight(); got < 16 {
+		t.Fatalf("help visible body height = %d, want room for at least 16 rows", got)
 	}
 	if reflect.DeepEqual(HelpSectionStyle.GetForeground(), HelpKeyStyle.GetForeground()) {
 		t.Fatal("help section headers still use the shortcut accent color")

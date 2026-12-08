@@ -334,7 +334,7 @@ type Model struct {
 	width           int
 	height          int
 	ready           bool
-	helpOffset      int
+	help            helpState
 	infoModalOffset int
 	// configMapOffset and configMapView hold the read-only configuration
 	// provenance modal's scroll position and reading direction. Opening it
@@ -968,6 +968,9 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			var command tea.Cmd
 			m.paramInput, command = m.paramInput.Update(msg)
 			return m, command
+		}
+		if m.mode == ModeHelp && m.help.page != helpTopic {
+			return m, m.updateHelpSearch(msg)
 		}
 		return m, nil
 	}

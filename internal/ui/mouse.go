@@ -187,8 +187,7 @@ func (m *Model) handleDashboardWheel(msg tea.MouseMsg) (tea.Model, tea.Cmd, bool
 func (m *Model) handleDashboardTextControl(rendered string, msg tea.MouseMsg) (tea.Model, tea.Cmd, bool) {
 	switch {
 	case renderedTextHit(rendered, msg.X, msg.Y, "[?] help"):
-		m.helpOffset = 0
-		m.mode = ModeHelp
+		m.openHelp()
 	case renderedTextHit(rendered, msg.X, msg.Y, "[1]"):
 		if m.panelFocus == panelServices {
 			m.toggleListMode()
@@ -402,13 +401,21 @@ func (m *Model) handleOverlayMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		}
 		return model, command
 	case ModeHelp:
-		if model, command, handled := m.handleMouseKeyBindingsHandled(rendered, msg, []mouseKeyBinding{
-			{label: "[↑/k] Up", key: "up"},
-			{label: "[↓/j] Down", key: "down"},
-		}, m.handleHelpKeys); handled {
-			return model, command
+		if model, cmd, handled := m.handleMouseKeyBindingsHandled(rendered, msg, m.helpFooterBindings(), m.handleHelpKeys); handled {
+			return model, cmd
 		}
-		return m.closeOverlayOnClick(rendered, msg)
+		if m.help.page == helpContents {
+			for index, section := range helpSections() {
+				row := ansi.Strip(renderHelpSectionRow(section, m.helpWidth(), index == m.help.selection))
+				left := len(row) - len(strings.TrimLeft(row, " "))
+				right := len(row) - len(strings.TrimRight(row, " "))
+				if renderedTextRegionHit(rendered, msg.X, msg.Y, strings.TrimSpace(row), left, right) {
+					m.showHelpTopic(index)
+					break
+				}
+			}
+		}
+		return m, nil
 	case ModeConfigMap:
 		if model, command, handled := m.handleMouseKeyBindingsHandled(rendered, msg, []mouseKeyBinding{
 			{label: "[↑/↓ · j/k] Scroll", key: "up"},
@@ -509,10 +516,10 @@ func (m *Model) handleOverlayWheel(msg tea.MouseMsg) (tea.Model, tea.Cmd, bool) 
 	if m.mode == ModeHelp {
 		switch msg.Button {
 		case tea.MouseButtonWheelUp:
-			m.helpOffset = max(0, m.helpOffset-1)
+			m.scrollHelp(-1)
 			return m, nil, true
 		case tea.MouseButtonWheelDown:
-			m.helpOffset = min(m.maxHelpOffset(), m.helpOffset+1)
+			m.scrollHelp(1)
 			return m, nil, true
 		}
 	}

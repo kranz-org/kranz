@@ -1,9 +1,13 @@
 # Keyboard shortcuts
 
 This is the complete keyboard shortcut reference for the Kranz terminal UI.
-Press `?` inside Kranz to open a compact, scrollable help reference without leaving the
-terminal. Mouse interaction is also available for panels, rows, checkboxes,
-modal actions, search controls, and the theme picker.
+Press `?` inside Kranz to open the help section list. Start typing to search
+shortcuts and descriptions across all sections, or select a section with the
+arrow keys and open it with `Enter`. Within a section, `/` opens search and
+`Esc` returns to the section list. Press `Esc` from the list to close help.
+Use `Page Up` and `Page Down` to move through longer lists or results.
+Mouse interaction is also available for panels, rows, checkboxes, modal
+actions, search controls, and the theme picker.
 
 ## Navigation
 

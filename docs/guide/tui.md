@@ -19,8 +19,9 @@ the stack without opening a second copy.
 | Logs | Captured service, action, and lifecycle output with follow, wrap, timestamps, and regex search | `3` |
 
 The header summarizes the runtime and active work. The footer shows the most
-relevant keys for the current focus. Press `?` at any time for in-application
-help.
+relevant keys for the current focus. Press `?` to open the help section list.
+Start typing to search by shortcut or command. Press `Esc` from any section
+to return to the list.
 
 ## Read state at a glance
 
