@@ -4,6 +4,8 @@ All notable changes to Kranz are documented here. The project follows [Semantic 
 
 ## [Unreleased]
 
+## [0.21.1] - 2026-12-09
+
 ### Fixed
 
 - Process IDs and names in the TUI Details panel keep updating while
@@ -1186,7 +1188,8 @@ artifacts.
 - Explicit global-user and project-config save destinations in the live theme picker.
 - Native compatibility for common Process Compose configurations.
 
-[Unreleased]: https://github.com/kranz-org/kranz/compare/v0.21.0...HEAD
+[Unreleased]: https://github.com/kranz-org/kranz/compare/v0.21.1...HEAD
+[0.21.1]: https://github.com/kranz-org/kranz/compare/v0.21.0...v0.21.1
 [0.21.0]: https://github.com/kranz-org/kranz/compare/v0.20.1...v0.21.0
 [0.20.1]: https://github.com/kranz-org/kranz/compare/v0.20.0...v0.20.1
 [0.20.0]: https://github.com/kranz-org/kranz/compare/v0.19.1...v0.20.0

@@ -70,6 +70,7 @@ export default defineConfig({
       {
         text: 'Upgrading',
         items: [
+          { text: 'Kranz 0.21.1', link: '/releases/0.21.1' },
           { text: 'Kranz 0.21.0', link: '/releases/0.21.0' },
           { text: 'Kranz 0.20.1', link: '/releases/0.20.1' },
           { text: 'Kranz 0.20.0', link: '/releases/0.20.0' },
