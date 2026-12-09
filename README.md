@@ -148,10 +148,11 @@ for every command, option, output contract, and exit code.
 - Prerequisites that must succeed before a service starts
 - Runtime port discovery and ownership-aware conflict handling
 - [CPU and memory monitoring](docs/examples/resource-monitor.md) with service
-  history and per-process metrics through the TUI, CLI, and MCP
-- Searchable, pinnable, timestamped logs in a keyboard and mouse TUI;
-  selection controls share the footer with right-aligned action status,
-  and clearing a selection keeps the position reached while scrolling
+  history and per-process metrics through the TUI, CLI, and MCP. Press
+  `Shift+P` in the TUI for the focused service's resource details.
+- Searchable shortcut help and searchable, pinnable, timestamped logs
+  in a keyboard and mouse TUI. Selection controls share the footer with
+  right-aligned action status. Clearing a selection keeps the scroll position.
 - [Your own log tools](docs/guide/logs-and-ports.md#your-own-log-tools): shell
   pipelines for in-panel formatting, or a terminal viewer for selected runs
 - In-place switching between live local runtimes with per-runtime TUI state

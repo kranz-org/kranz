@@ -4,6 +4,25 @@ All notable changes to Kranz are documented here. The project follows [Semantic 
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-09
+
+### Added
+
+- The TUI help dialog groups shortcuts by section and lets you search by
+  shortcut or command.
+- Press `Shift+P` from the dashboard to open resource details for the focused
+  service. Press `Esc` to return directly to the dashboard.
+- The service Details panel shows live process IDs and short process names and
+  identifies the root process.
+
+### Fixed
+
+- Resource details keep live process IDs visible while CPU and memory
+  measurements are unavailable.
+- Reloading configuration updates a running service's actions immediately
+  when the service keeps its identity and name, even when a launch command
+  change is pending a restart.
+
 ## [0.20.1] - 2026-12-02
 
 ### Changed
@@ -1162,7 +1181,8 @@ artifacts.
 - Explicit global-user and project-config save destinations in the live theme picker.
 - Native compatibility for common Process Compose configurations.
 
-[Unreleased]: https://github.com/kranz-org/kranz/compare/v0.20.1...HEAD
+[Unreleased]: https://github.com/kranz-org/kranz/compare/v0.21.0...HEAD
+[0.21.0]: https://github.com/kranz-org/kranz/compare/v0.20.1...v0.21.0
 [0.20.1]: https://github.com/kranz-org/kranz/compare/v0.20.0...v0.20.1
 [0.20.0]: https://github.com/kranz-org/kranz/compare/v0.19.1...v0.20.0
 [0.19.1]: https://github.com/kranz-org/kranz/compare/v0.19.0...v0.19.1

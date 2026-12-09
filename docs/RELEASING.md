@@ -39,10 +39,15 @@ compatibility and configuration changes; omit promotional wording, instructions
 to try features, and names of internal functions. Use the version section as the
 GitHub Release body.
 
-Resolve and merge the release's feature, fix and dependency pull requests
-first. Prepare the final changelog and release guide on a dedicated release
-branch, wait for its required CI and merge it. Create the tag from the resulting
-clean, synchronized `main` only after its own CI passes.
+Commit outstanding release changes on their task branches. Wait for the
+required CI and merge open pull requests into `main`. Prepare the final
+changelog and release guide on a dedicated release branch, wait for its
+required CI and merge it. Create the tag from the resulting clean, synchronized
+`main` only after its own CI passes.
+
+After merging, delete the merged branches locally and on the remote. After
+publication, verify that there are zero open pull requests and that `main` is
+the only local and remote branch.
 
 1. Move user-visible entries from `Unreleased` into a versioned section in
    `CHANGELOG.md`, including the release date.
