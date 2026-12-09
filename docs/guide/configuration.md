@@ -128,7 +128,10 @@ Press `Ctrl+L` to review and apply the changed configuration; edits alone do
 not replace the running configuration. `kranz reload` and the MCP `reload`
 tool also apply changes explicitly. Additions and stopped-service changes take
 effect when the reload succeeds. Changed or renamed running services keep their
-accepted snapshot, with a pending reason shown until an explicit restart.
+accepted launch settings, with a pending reason shown until an explicit
+restart. For a running service whose identity and name stay the same,
+new, edited, removed, and reordered actions take effect on reload, even
+while launch settings are pending.
 Removing a running service in the TUI asks whether to stop it, keep it running
 outside the configured list, or cancel. Invalid changes leave the last known
 good runtime untouched.

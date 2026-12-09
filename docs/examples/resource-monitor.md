@@ -35,6 +35,10 @@ make dev
    to switch from runtime totals to services across local runtimes.
 
 Resources opens with active services. Press `f` to show all services.
+From the dashboard, focus `cpu-tree` and press `Shift+P` to open its resource
+details directly. Press `Esc` to return to the dashboard. Live process IDs
+appear as soon as they are known, even while metric cells are empty.
+
 The service list includes `external-status`, a detached status check.
 It has no supervised process to measure, so its metrics are unavailable and
 the runtime total is partial.
