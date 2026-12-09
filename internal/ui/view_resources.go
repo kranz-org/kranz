@@ -295,7 +295,7 @@ func (m *Model) resourceFooter(width, budget int) ([]string, []mouseKeyBinding) 
 func (m *Model) resourceFooterBindings(sortHeader, reserveOpen bool) ([]mouseKeyBinding, []mouseKeyBinding) {
 	state := &m.resources
 	close := mouseKeyBinding{label: "[Esc] Close", key: "esc"}
-	if state.showDetail() {
+	if state.showDetail() && len(state.parents) > 0 {
 		close.label = "[Esc] Services"
 	}
 	var navigation, controls []mouseKeyBinding
@@ -874,6 +874,9 @@ func (m *Model) resourceDetailHeader(row resource.Row, height, width int) []stri
 	if len(row.Processes) > 0 && len(lines)+processRows < height {
 		processRows++ // Leave room for the per-PID section heading as well as a row.
 	}
+	// Leave room for children alongside the root while keeping space for compact charts.
+	extraProcesses := min(max(0, len(row.Processes)-1), 3, max(0, height-len(lines)-processRows-4))
+	processRows += extraProcesses
 	chartSpace := height - len(lines) - processRows
 	if trends := m.resourceDetailTrends(row, width, chartSpace, cpuStyle, memoryStyle); len(trends) > 0 {
 		if chartSpace-len(trends) >= 2 {
@@ -888,7 +891,15 @@ func (m *Model) resourceDetailHeader(row resource.Row, height, width int) []stri
 		table := newResourceProcessTable(row.Processes, width)
 		if len(lines)+3 <= height {
 			heading := "Per-PID usage"
-			if table.compactRoot && lipgloss.Width("Per-PID usage · * root") <= width {
+			visible := height - len(lines) - 2 // Section heading and column labels.
+			if count := len(row.Processes); count > visible {
+				offset := min(m.resources.detailOffset, resourceDetailProcessMaxOffset(count, visible))
+				rangeLabel := fmt.Sprintf(" · %d–%d / %d", offset+1, offset+visible, count)
+				if lipgloss.Width(heading+rangeLabel) <= width {
+					heading += rangeLabel
+				}
+			}
+			if table.compactRoot && lipgloss.Width(heading+" · * root") <= width {
 				heading += " · * root"
 			}
 			lines = append(lines, PanelTitleStyle.Render(heading))

@@ -304,16 +304,18 @@ func TestConfigMapFrameContract(t *testing.T) {
 func TestConfigMapShortcutIsDiscoverableInHelp(t *testing.T) {
 	found := false
 	for _, section := range helpSections() {
-		if section.title != "APPLICATION" {
+		if section.title != "Open views" {
 			continue
 		}
-		for _, entry := range section.entries {
-			if entry.key != "m" {
-				continue
-			}
-			found = true
-			if !strings.Contains(entry.desc, "config") {
-				t.Errorf("help entry for m does not describe the config map: %q", entry.desc)
+		for _, group := range section.groups {
+			for _, entry := range group.entries {
+				if entry.key != "m" {
+					continue
+				}
+				found = true
+				if !strings.Contains(entry.desc, "config") {
+					t.Errorf("help entry for m does not describe the config map: %q", entry.desc)
+				}
 			}
 		}
 	}

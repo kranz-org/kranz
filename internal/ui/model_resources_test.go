@@ -16,13 +16,14 @@ type resourceWindowTestAPI struct {
 	app.API
 	options  resource.Options
 	snapshot resource.Snapshot
+	err      error
 }
 
 func (a *resourceWindowTestAPI) ResourceUsage(_ context.Context, options resource.Options) (resource.Snapshot, error) {
 	a.options = options
 	snapshot := a.snapshot
 	snapshot.AsOf = options.AsOf
-	return snapshot, nil
+	return snapshot, a.err
 }
 
 func TestResourceDetailCyclesHistoryWithoutChangingRefresh(t *testing.T) {
@@ -30,8 +31,8 @@ func TestResourceDetailCyclesHistoryWithoutChangingRefresh(t *testing.T) {
 	api := &resourceWindowTestAPI{API: m.app}
 	m.app = api
 	m.mode, m.ready, m.width, m.height = ModeResources, true, 90, 30
-	help := ansi.Strip(strings.Join(m.helpBodyLines(), "\n"))
-	if !strings.Contains(help, "Cycle the resource history window (1m / 2m / 5m / 10m / 1h)") {
+	help := ansi.Strip(strings.Join(searchHelpLines(helpSections(), "history window", m.helpWidth()), "\n"))
+	if !strings.Contains(strings.Join(strings.Fields(help), " "), "Cycle the resource history window (1m / 2m / 5m / 10m / 1h)") {
 		t.Fatal("help should show the available resource history windows")
 	}
 	state := &m.resources
@@ -84,6 +85,71 @@ func TestResourceDetailCyclesHistoryWithoutChangingRefresh(t *testing.T) {
 		t.Fatal("paused detail should show older samples and events alongside the frozen readings")
 	}
 	checkQuery(m.handleResourceKeys(tea.KeyMsg{Type: tea.KeySpace}), 5*time.Minute)
+}
+
+func TestResourceDetailUpdatesPIDsWhileOpen(t *testing.T) {
+	m := newTestModel()
+	api := &resourceWindowTestAPI{API: m.app}
+	m.app = api
+	m.mode, m.ready, m.width, m.height = ModeResources, true, 100, 22
+	m.resources.group, m.resources.loaded = "service", true
+	m.resources.snapshot.Rows = []resource.Row{{Kind: "service", Service: "worker"}}
+	defer m.closeResources()
+
+	setProcesses := func(child int) {
+		end := time.Now()
+		api.snapshot = resource.Snapshot{Rows: []resource.Row{{
+			Service: "worker",
+			State:   "running",
+			History: []resource.Point{{Start: end.Add(-time.Second), End: end, CPU: new(12.0), RSS: new(uint64(2 << 20))}},
+			Processes: []resource.Process{
+				{PID: 7100, Root: true},
+				{PID: child},
+			},
+		}}}
+	}
+	nextRefresh := func(query tea.Cmd) tea.Cmd {
+		t.Helper()
+		if query == nil {
+			t.Fatal("expected a resource query")
+		}
+		result := query().(resourceResultMsg)
+		// Make the next tick due without waiting for the configured interval.
+		result.started = result.started.Add(-resourceIntervals[m.resources.refresh])
+		_, tick := m.update(result)
+		if tick == nil {
+			t.Fatal("detail should keep polling after receiving a snapshot")
+		}
+		_, next := m.update(tick())
+		return next
+	}
+	checkPIDs := func(present, absent string) {
+		t.Helper()
+		detail := ansi.Strip(m.View())
+		if !strings.Contains(detail, "7100") || !strings.Contains(detail, present) || strings.Contains(detail, absent) {
+			t.Fatalf("expected the root and child %s without child %s:\n%s", present, absent, detail)
+		}
+	}
+
+	setProcesses(7200)
+	query := nextRefresh(m.handleResourceKeys(keyMessage("enter")))
+	checkPIDs("7200", "7300")
+	setProcesses(7300)
+	query = nextRefresh(query)
+	checkPIDs("7300", "7200")
+
+	api.snapshot.Rows = nil
+	api.err = &resource.SelectorError{Code: "selector_not_found"}
+	query = nextRefresh(query)
+	if detail := ansi.Strip(m.View()); !strings.Contains(detail, "No matching service") ||
+		strings.Contains(detail, "7100") || strings.Contains(detail, "7300") {
+		t.Fatalf("a removed service left old PIDs in the detail:\n%s", detail)
+	}
+
+	api.err = nil
+	setProcesses(7400)
+	nextRefresh(query)
+	checkPIDs("7400", "7300")
 }
 
 func TestResourceDetailHistoryWindowChangesChartRange(t *testing.T) {
@@ -414,6 +480,45 @@ func TestResourceModalShortcutAndMouse(t *testing.T) {
 	model.handleKeyMsg(tea.KeyMsg{Type: tea.KeyCtrlP})
 	if model.mode != ModeNormal {
 		t.Fatal("Ctrl+P did not dismiss Resources")
+	}
+}
+
+func TestFocusedServiceResourceShortcutClosesDirectly(t *testing.T) {
+	m := newTestModel()
+	defer m.Shutdown()
+	m.ready, m.width, m.height = true, 120, 30
+	m.focused = 1
+	focused := m.FocusedService()
+	api := &resourceWindowTestAPI{API: m.app, snapshot: resource.Snapshot{
+		Rows: []resource.Row{{Service: focused.Name, Processes: []resource.Process{{PID: 7100}}}},
+	}}
+	m.app = api
+	for _, shortcut := range []string{"P", "З"} {
+		_, open := m.handleKeyMsg(keyMessage(shortcut))
+		if open == nil || m.mode != ModeResources || m.resources.service != focused.Name ||
+			m.resources.runtime != "" || len(m.resources.parents) != 0 {
+			t.Fatalf("%s should open the focused service in the current runtime directly", shortcut)
+		}
+		m.handleResourceResult(open().(resourceResultMsg))
+		if api.options.Service != focused.Name || !api.options.Detail {
+			t.Fatalf("shortcut requested the wrong resources: %+v", api.options)
+		}
+		if view := ansi.Strip(m.View()); !strings.Contains(view, "7100") ||
+			!strings.Contains(view, "[Esc] Close") || strings.Contains(view, "[Esc] Services") {
+			t.Fatal("direct detail should show process data and a Close shortcut")
+		}
+		if shortcut == "P" {
+			m.handleKeyMsg(keyMessage("esc"))
+		} else {
+			clickRenderedText(t, m, "[Esc] Close")
+		}
+		if m.mode != ModeNormal || m.FocusedService() != focused {
+			t.Fatal("closing direct detail should return to the same service on the dashboard")
+		}
+	}
+	m.focused = -1
+	if _, open := m.handleKeyMsg(keyMessage("P")); open != nil || m.mode != ModeNormal {
+		t.Fatal("shortcut should leave the dashboard open when there is no focused service")
 	}
 }
 

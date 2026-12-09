@@ -50,7 +50,7 @@ func TestResourceDetailShowsScaledTrendsAndKeepsProcessesScrollable(t *testing.T
 		"CPU 12.5%   Memory 10.0 MiB    running",
 		"Last 1 minute · Refresh every 1s\nCPU", "15% │", "10% │", "0% │", "⣿\n\nMemory", "12 MiB │", "8 MiB │", "0 MiB │",
 		"× stop  ◆ restart",
-		"\nPer-PID usage\n", "Name\n7100  12.5%  10.0 MiB  runner root", "7101  12.5%  10.0 MiB  sample job",
+		"\nPer-PID usage · 1–", "Name\n7100  12.5%  10.0 MiB  runner root", "7101  12.5%  10.0 MiB  sample job",
 	} {
 		if !strings.Contains(first, label) {
 			t.Errorf("resource detail is missing %q", label)
@@ -80,8 +80,8 @@ func TestResourceDetailShowsScaledTrendsAndKeepsProcessesScrollable(t *testing.T
 	}
 	model.handleResourceKeys(keyMessage("end"))
 	lastPID := fmt.Sprint(row.Processes[len(row.Processes)-1].PID)
-	if !strings.Contains(view(), lastPID) {
-		t.Fatal("End should reveal the last process")
+	if got := view(); !strings.Contains(got, lastPID) || !strings.Contains(got, "–40 / 40") {
+		t.Fatal("End should reveal the last process and update the visible PID range")
 	}
 	model.handleResourceMouse(tea.MouseMsg{X: layout.left, Y: layout.top + len(layout.header), Button: tea.MouseButtonWheelUp})
 	if strings.Contains(view(), lastPID) {

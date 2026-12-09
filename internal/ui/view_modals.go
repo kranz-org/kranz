@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -15,192 +16,382 @@ import (
 // Overlays drawn on top of the dashboard: help, health history, notifications,
 // the confirmations, the port-conflict dialog, and the theme picker.
 
-// renderHelpView composites scrollable help over a dimmed dashboard.
+// renderHelpView composites the current help page over the dimmed dashboard.
 func (m *Model) renderHelpView() string {
 	body := m.helpBodyLines()
 	visibleHeight := m.helpVisibleBodyHeight()
+	if m.help.page != helpSearch {
+		visibleHeight = min(visibleHeight, len(body))
+	}
 	maxOffset := max(0, len(body)-visibleHeight)
-	offset := min(maxOffset, max(0, m.helpOffset))
-	end := min(len(body), offset+visibleHeight)
-	visible := body[offset:end]
-	for index := range visible {
-		visible[index] = "  " + visible[index]
+	offset := min(m.help.offset, maxOffset)
+	if m.help.page == helpContents {
+		cursor := m.help.selection
+		offset = min(max(m.help.contentsOffset, cursor-visibleHeight+1), cursor, maxOffset)
 	}
 
-	lines := []string{ModalTitleStyle.Render(" Kranz Help "), ""}
-	lines = append(lines, visible...)
+	title, heading := ModalTitleStyle.Render(" Kranz Help "), "  "+m.helpHeading()
+	lines := []string{title, "", heading, ""}
+	for row := offset; row < offset+visibleHeight; row++ {
+		line := ""
+		if row < len(body) {
+			line = body[row]
+		}
+		lines = append(lines, "  "+padPlainLine(line, m.helpWidth()))
+	}
 	lines = append(lines, "")
-	footer := "  [Esc] Close"
-	if maxOffset > 0 {
-		footer = fmt.Sprintf("  [↑/k] Up  [↓/j] Down  %d–%d/%d    [Esc] Close", offset+1, end, len(body))
-	}
-	lines = append(lines, renderModalShortcuts(footer, lipgloss.NewStyle().Foreground(ColorDim)))
+	lines = append(lines, m.helpFooterLines()...)
+	return m.placeOverlay(m.renderFlushModal(strings.Join(lines, "\n")))
+}
 
-	content := m.renderFlushModal(strings.Join(lines, "\n"))
-	return m.placeOverlay(content)
+func (m *Model) helpHeading() string {
+	switch m.help.page {
+	case helpSearch, helpContents:
+		input := m.help.input
+		input.Width = max(1, m.helpWidth()-len(input.Prompt)-1)
+		input.PromptStyle = HelpKeyStyle
+		input.PlaceholderStyle = ContextBarStyle
+		return input.View()
+	default:
+		title := helpSections()[m.help.topic].title
+		return HelpSectionStyle.Render(ansi.Truncate(title, m.helpWidth(), "…"))
+	}
+}
+
+func (m *Model) helpFooterBindings() []mouseKeyBinding {
+	switch m.help.page {
+	case helpContents:
+		return []mouseKeyBinding{
+			{label: "[↑] Up", key: "up"}, {label: "[↓] Down", key: "down"}, {label: "[Enter] Open", key: "enter"},
+			{label: "[Esc] Close", key: "esc"},
+		}
+	case helpSearch:
+		return []mouseKeyBinding{
+			{label: "[↑] Up", key: "up"}, {label: "[↓] Down", key: "down"},
+			{label: "[Tab] Sections", key: "tab"}, {label: "[Esc] Back", key: "esc"},
+		}
+	default:
+		return []mouseKeyBinding{
+			{label: "[/] Search", key: "/"},
+			{label: "[↑] Up", key: "up"}, {label: "[↓] Down", key: "down"}, {label: "[Esc] Sections", key: "esc"},
+		}
+	}
+}
+
+func (m *Model) helpFooterLines() []string {
+	var labels []string
+	for _, binding := range m.helpFooterBindings() {
+		labels = append(labels, binding.label)
+	}
+	return renderModalShortcutRows(labels, m.helpWidth()+2, ContextBarStyle)
 }
 
 type helpSection struct {
+	title   string
+	summary string
+	groups  []helpGroup
+}
+
+type helpGroup struct {
 	title   string
 	entries []helpEntry
 }
 
 func helpSections() []helpSection {
 	return []helpSection{
-		{title: "NAVIGATION", entries: []helpEntry{
-			{"1 / 2 / 3", "Focus Services, Details, or Logs; 1 toggles Services/Tags when already focused"},
-			{"Tab / Shift+Tab", "Focus the next or previous panel, including pinned logs"},
-			{"↑/k ↓/j", "Navigate or scroll the focused panel"},
-			{"←/→", "Cycle Services/Tags, or change the focused parameter's value"},
-			{"t", "Toggle Services/Tags from any panel"},
-			{"Enter", "Expand/collapse services, actions, action groups, or tags in the list"},
+		{title: "Open views", summary: "Resources, runtime and config", groups: []helpGroup{
+			{title: "Monitoring", entries: []helpEntry{
+				{"Ctrl+P", "Open the Resources list"},
+				{"Shift+P", "Show CPU, memory and PIDs for the focused service"},
+				{"h", "Open health history for the focused service"},
+				{"n", "Open notifications unless navigating highlighted log matches"},
+			}},
+			{title: "Project and tools", entries: []helpEntry{
+				{"g", "Open Graph or Steps to review and run a lifecycle operation"},
+				{"p", "Switch to another local Kranz runtime"},
+				{"m", "Show which config files built the metaconfig"},
+				{"Ctrl+T", "Open the theme and appearance picker"},
+			}},
 		}},
-		{title: "SERVICES & ACTIONS", entries: []helpEntry{
-			{"Space", "Select or unselect a service or tag"},
-			{"s", "Start/stop service targets or run/stop the focused action"},
-			{"Shift+S", "Start or stop only the selected targets, or the focused target if none are selected"},
-			{"r", "Start the focused service with its dependencies, or restart it with its active dependents"},
-			{"Shift+R", "Start or restart only the selected targets, or the focused target if none are selected"},
-			{"Ctrl+R", "Confirm restart of all active services"},
-			{"a", "Select or clear all services"},
-			{"Shift+A", "Select the focused service and its dependencies. Clear if that exact set is selected."},
-			{"Shift+E", "Add all dependencies of the selected services to the selection"},
-			{"Ctrl+A", "Confirm stop of all services"},
-			{"Shift+T", "Clear selected tags"},
-			{"g", "Open Graph or Steps to review and run a lifecycle operation"},
-			{"h", "Open health history for the focused service"},
-			{"n", "Open notifications unless navigating highlighted log matches"},
+		{title: "Navigation", summary: "Panels, tabs and focus", groups: []helpGroup{
+			{entries: []helpEntry{
+				{"1 / 2 / 3", "Focus Services, Details, or Logs; 1 toggles Services/Tags when already focused"},
+				{"Tab / Shift+Tab", "Focus the next or previous panel, including pinned logs"},
+				{"↑/k ↓/j", "Navigate or scroll the focused panel"},
+				{"←/→", "Cycle Services/Tags, or change the focused parameter's value"},
+				{"t", "Toggle Services/Tags from any panel"},
+				{"Enter", "Expand/collapse services, actions, action groups, or tags in the list"},
+			}},
 		}},
-		{title: "DEPENDENCY VIEWER (g)", entries: []helpEntry{
-			{"Tab", "Switch between Graph and Steps for the selected operation"},
-			{"← / →", "Cycle through Start, Stop, and Restart"},
-			{"d / u", "Show or hide dependencies or dependents in the graph"},
-			{"s / x / r", "Choose an operation or request its confirmation"},
-			{"f", "Toggle whether the operation applies only to the targets"},
-			{"Enter", "Run the selected operation and keep the viewer open"},
-			{"↑/k ↓/j", "Scroll the current view"},
-			{"PgUp/PgDown", "Scroll by a page. Home and End jump to the first and last row."},
-			{"Esc", "Dismiss confirmation or close the viewer"},
+		{title: "Services & actions", summary: "Start, stop, restart and select", groups: []helpGroup{
+			{title: "Start, stop and restart", entries: []helpEntry{
+				{"s", "Start/stop service targets or run/stop the focused action"},
+				{"Shift+S", "Start or stop only the selected targets, or the focused target if none are selected"},
+				{"r", "Start the focused service with its dependencies, or restart it with its active dependents"},
+				{"Shift+R", "Start or restart only the selected targets, or the focused target if none are selected"},
+				{"Ctrl+R", "Confirm restart of all active services"},
+				{"Ctrl+A", "Confirm stop of all services"},
+			}},
+			{title: "Select targets", entries: []helpEntry{
+				{"Space", "Select or unselect a service or tag"},
+				{"a", "Select or clear all services"},
+				{"Shift+A", "Select the focused service and its dependencies. Clear if that exact set is selected."},
+				{"Shift+E", "Add all dependencies of the selected services to the selection"},
+				{"Shift+T", "Clear selected tags"},
+			}},
 		}},
-		{title: "RESOURCES (Ctrl+P)", entries: []helpEntry{
-			{"Enter", "Open the selected supervisor's services or the selected row's details"},
-			{"l", "Go up from details or a supervisor's services. Press l in Supervisors to return to the previous service list."},
-			{"Tab", "Switch between Supervisors and All services"},
-			{"Space", "Pause or resume live resource updates"},
-			{"f", "Toggle active-only filtering in a service list"},
-			{"w", "Cycle the resource history window (1m / 2m / 5m / 10m / 1h)"},
-			{"r", "Cycle the refresh interval (1 / 2 / 5 / 10 seconds)"},
-			{"↑ / ↓", "Press Up from the first row to focus the sort header, and Down to return"},
-			{"← / →", "Choose a column while the sort header is focused"},
-			{"a / d", "Sort the focused column in ascending or descending order"},
-			{"↑/k ↓/j", "Select a row or scroll process details"},
-			{"PgUp/PgDown", "Scroll by a page. Home and End jump to the start and end."},
-			{"Esc", "Return from details to the parent list, or close Resources from a list"},
-			{"Ctrl+P / q", "Close Resources"},
+		{title: "Action parameters", summary: "Inline values and toggles", groups: []helpGroup{
+			{entries: []helpEntry{
+				{"Enter", "Open an action's parameters, a parameter's values, or a text field"},
+				{"Space", "Mark the focused value or toggle the focused checkbox"},
+				{"←/→", "Walk a list of values, or count a number; Shift counts by ten"},
+				{"d", "Disable/re-enable the focused parameter; disabled values are omitted"},
+				{"c", "Open every value of the focused action as a form"},
+				{"s", "Run from the action or command row; parameter rows do not run"},
+			}},
 		}},
-		{title: "ACTION PARAMETERS", entries: []helpEntry{
-			{"Enter", "Open an action's parameters, a parameter's values, or a text field"},
-			{"Space", "Mark the focused value or toggle the focused checkbox"},
-			{"←/→", "Walk a list of values, or count a number; Shift counts by ten"},
-			{"d", "Disable/re-enable the focused parameter; disabled values are omitted"},
-			{"c", "Open every value of the focused action as a form"},
-			{"s", "Run from the action or command row; parameter rows do not run"},
+		{title: "Parameter form", summary: "Edit fields and run an action", groups: []helpGroup{
+			{entries: []helpEntry{
+				{"↑/↓ / Tab", "Move between fields; Shift+Tab moves to the previous field"},
+				{"←/→ h/l", "Choose a value or step a number"},
+				{"Shift+←/→", "Step a number by ten; Shift+H and Shift+L also work"},
+				{"Space / d", "Toggle a value or disable/re-enable the parameter"},
+				{"Enter", "Edit a text or number field; Enter keeps it, Esc discards it"},
+				{"s / Esc", "Run the command or close the form"},
+			}},
 		}},
-		{title: "PARAMETER FORM", entries: []helpEntry{
-			{"↑/↓ / Tab", "Move between fields; Shift+Tab moves to the previous field"},
-			{"←/→ h/l", "Choose a value or step a number"},
-			{"Shift+←/→", "Step a number by ten; Shift+H and Shift+L also work"},
-			{"Space / d", "Toggle a value or disable/re-enable the parameter"},
-			{"Enter", "Edit a text or number field; Enter keeps it, Esc discards it"},
-			{"s / Esc", "Run the command or close the form"},
+		{title: "Dependency viewer", summary: "Graph and operation steps", groups: []helpGroup{
+			{title: "Graph and Steps", entries: []helpEntry{
+				{"Tab", "Switch between Graph and Steps for the selected operation"},
+				{"d / u", "Show or hide dependencies or dependents in the graph"},
+				{"↑/k ↓/j", "Scroll the current view"},
+				{"PgUp/PgDown", "Scroll by a page. Home and End jump to the first and last row."},
+				{"Esc", "Dismiss confirmation or close the viewer"},
+			}},
+			{title: "Lifecycle operations", entries: []helpEntry{
+				{"← / →", "Cycle through Start, Stop, and Restart"},
+				{"s / x / r", "Choose an operation or request its confirmation"},
+				{"f", "Toggle whether the operation applies only to the targets"},
+				{"Enter", "Run the selected operation and keep the viewer open"},
+			}},
 		}},
-		{title: "LOGS & RUN HISTORY", entries: []helpEntry{
-			{"3", "Switch focus between pinned and current logs"},
-			{"Ctrl+G", "Toggle configured log processing or open a terminal viewer"},
-			{"Shift+3", "Pin the current run; if a pin exists, unpin it from any panel"},
-			{"w / i", "Toggle line wrapping or captured-at timestamps"},
-			{"f", "Pause or resume following the main log stream"},
-			{"x", "Toggle all-runs and single-run views"},
-			{"Shift+X", "Switch every service to its latest run, then back to all runs"},
-			{"[ / ]", "Open the previous or next run"},
-			{"Shift+F / l", "Open the previous failed run or return to the latest run"},
-			{"v", "Open the filterable run catalog"},
-			{"e / Ctrl+E", "Export the selected run to clipboard or a file; all-runs view exports the latest run"},
-			{"c", "Confirm clearing focused logs, unless a parameterized action opens its form"},
+		{title: "Resources", summary: "CPU, memory and processes", groups: []helpGroup{
+			{title: "Navigate", entries: []helpEntry{
+				{"Enter", "Open the selected supervisor's services or the selected row's details"},
+				{"↑/k ↓/j", "Select a row or scroll process details"},
+				{"PgUp/PgDown", "Scroll by a page. Home and End jump to the start and end."},
+				{"l", "Go up from details or a supervisor's services. Press l in Supervisors to return to the previous service list."},
+				{"Tab", "Switch between Supervisors and All services"},
+				{"Esc", "Go back to the parent list, or close Resources from a list or directly opened details"},
+				{"Ctrl+P / q", "Close Resources"},
+			}},
+			{title: "Live updates and charts", entries: []helpEntry{
+				{"Space", "Pause or resume live resource updates"},
+				{"w", "Cycle the resource history window (1m / 2m / 5m / 10m / 1h)"},
+				{"r", "Cycle the refresh interval (1 / 2 / 5 / 10 seconds)"},
+			}},
+			{title: "Filter and sort", entries: []helpEntry{
+				{"f", "Toggle active-only filtering in a service list"},
+				{"↑ / ↓", "Press Up from the first row to focus the sort header, and Down to return"},
+				{"← / →", "Choose a column while the sort header is focused"},
+				{"a / d", "Sort the focused column in ascending or descending order"},
+			}},
 		}},
-		{title: "RUN LIST (v)", entries: []helpEntry{
-			{"↑/k ↓/j", "Select a run"},
-			{"Tab", "Cycle available status filters"},
-			{"Enter", "Show the selected run"},
-			{"d", "Delete the selected completed run after confirmation"},
-			{"Esc / q / v", "Close the run list"},
+		{title: "Logs & run history", summary: "Follow, pin and export", groups: []helpGroup{
+			{title: "Log display", entries: []helpEntry{
+				{"3", "Switch focus between pinned and current logs"},
+				{"Ctrl+G", "Toggle configured log processing or open a terminal viewer"},
+				{"Shift+3", "Pin the current run; if a pin exists, unpin it from any panel"},
+				{"w / i", "Toggle line wrapping or captured-at timestamps"},
+				{"f", "Pause or resume following the main log stream"},
+			}},
+			{title: "Browse runs", entries: []helpEntry{
+				{"x", "Toggle all-runs and single-run views"},
+				{"Shift+X", "Switch every service to its latest run, then back to all runs"},
+				{"[ / ]", "Open the previous or next run"},
+				{"Shift+F / l", "Open the previous failed run or return to the latest run"},
+				{"v", "Open the filterable run catalog"},
+			}},
+			{title: "Export or clear", entries: []helpEntry{
+				{"e / Ctrl+E", "Export the selected run to clipboard or a file; all-runs view exports the latest run"},
+				{"c", "Confirm clearing focused logs, unless a parameterized action opens its form"},
+			}},
 		}},
-		{title: "SELECT & COPY LOGS", entries: []helpEntry{
-			{"y / mouse drag", "Select a line or text fragment in focused logs; click only focuses"},
-			{"2× / 3× click", "Select a non-whitespace token or the full logical line"},
-			{"↑/k ↓/j", "Replace the selection with another logical line"},
-			{"Shift+↑/↓", "Extend the line range from its anchor"},
-			{"PgUp/PgDown", "Move by a page; Alt extends the range"},
-			{"Home/End", "First/last snapshot line; Shift extends the range"},
-			{"a / Shift+A", "Select visible viewport text or all retained snapshot text"},
-			{"w", "Toggle soft wrapping"},
-			{"Enter", "Copy selected text; selection stays for retry"},
-			{"Esc", "Clear selection and restore follow or browse"},
-			{"Snapshot", "Frozen active panel only; services keep running. Limit: 1 MiB / 20000 lines"},
-			{"Click outside", "Clear selection; Shift-click extends it"},
-			{"Clipboard", "Nothing pasted? Check terminal clipboard permissions and retry."},
-			{"Native mouse", "Terminal override: Option in iTerm2, Shift in kitty; settings may differ"},
+		{title: "Run list", summary: "Browse and filter past runs", groups: []helpGroup{
+			{entries: []helpEntry{
+				{"↑/k ↓/j", "Select a run"},
+				{"Tab", "Cycle available status filters"},
+				{"Enter", "Show the selected run"},
+				{"d", "Delete the selected completed run after confirmation"},
+				{"Esc / q / v", "Close the run list"},
+			}},
 		}},
-		{title: "LOG SEARCH", entries: []helpEntry{
-			{"/", "Open regex search; Tab switches filter/highlight"},
-			{"Enter", "Apply the query and keep editing it"},
-			{"Ctrl+U", "Erase query text before the cursor"},
-			{"Ctrl+V", "Paste clipboard text"},
-			{"Esc", "Discard unapplied edits and close; press again to clear the active query"},
-			{"n / Shift+N", "Open the next or previous highlighted match"},
+		{title: "Log search", summary: "Filter and highlight", groups: []helpGroup{
+			{entries: []helpEntry{
+				{"/", "Open regex search; Tab switches filter/highlight"},
+				{"Enter", "Apply the query and keep editing it"},
+				{"Ctrl+U", "Erase query text before the cursor"},
+				{"Ctrl+V", "Paste clipboard text"},
+				{"Esc", "Discard unapplied edits and close; press again to clear the active query"},
+				{"n / Shift+N", "Open the next or previous highlighted match"},
+			}},
 		}},
-		{title: "APPEARANCE PICKER", entries: []helpEntry{
-			{"↑/k ↓/j", "Preview the previous or next theme"},
-			{"p", "Switch between the project theme and the selected theme"},
-			{"m", "Cycle Auto/Dark/Light mode"},
-			{"a / b", "Cycle accent or canvas sources, including a custom color"},
-			{"Shift+A", "Edit the six hex digits of the accent color"},
-			{"Shift+B", "Edit the six hex digits of the canvas color"},
-			{"Enter / r", "Apply for this session or reload saved appearance"},
-			{"g / c", "Confirm saving appearance globally or to the project config"},
-			{"Esc / q", "Cancel the preview and close the picker"},
+		{title: "Select & copy logs", summary: "Text selection and clipboard", groups: []helpGroup{
+			{title: "Select text", entries: []helpEntry{
+				{"y / mouse drag", "Select a line or text fragment in focused logs; click only focuses"},
+				{"2× / 3× click", "Select a non-whitespace token or the full logical line"},
+				{"↑/k ↓/j", "Replace the selection with another logical line"},
+				{"Shift+↑/↓", "Extend the line range from its anchor"},
+				{"PgUp/PgDown", "Move by a page; Alt extends the range"},
+				{"Home/End", "First/last snapshot line; Shift extends the range"},
+				{"a / Shift+A", "Select visible viewport text or all retained snapshot text"},
+				{"Snapshot", "Frozen active panel only; services keep running. Limit: 1 MiB / 20000 lines"},
+			}},
+			{title: "Copy and exit", entries: []helpEntry{
+				{"w", "Toggle soft wrapping"},
+				{"Enter", "Copy selected text; selection stays for retry"},
+				{"Esc", "Clear selection and restore follow or browse"},
+				{"Click outside", "Clear selection; Shift-click extends it"},
+			}},
+			{title: "Clipboard and terminal", entries: []helpEntry{
+				{"Clipboard", "Nothing pasted? Check terminal clipboard permissions and retry."},
+				{"Native mouse", "Terminal override: Option in iTerm2, Shift in kitty; settings may differ"},
+			}},
 		}},
-		{title: "APPLICATION", entries: []helpEntry{
-			{"Ctrl+T", "Open the theme and appearance picker"},
-			{"Ctrl+L", "Reload configuration and detect terminal appearance"},
-			{"Ctrl+O", "Open command shell; Ctrl+O returns to Kranz"},
-			{"p", "Switch to another local Kranz runtime"},
-			{"m", "Show which config files built the metaconfig"},
-			{"?", "Show this help"},
-			{"q", "Open quit confirmation: stop the runtime or detach"},
-			{"Ctrl+C", "Begin shutdown immediately, without quit confirmation"},
+		{title: "Appearance picker", summary: "Themes and colors", groups: []helpGroup{
+			{title: "Preview", entries: []helpEntry{
+				{"↑/k ↓/j", "Preview the previous or next theme"},
+				{"p", "Switch between the project theme and the selected theme"},
+				{"m", "Cycle Auto/Dark/Light mode"},
+			}},
+			{title: "Edit colors", entries: []helpEntry{
+				{"a / b", "Cycle accent or canvas sources, including a custom color"},
+				{"Shift+A", "Edit the six hex digits of the accent color"},
+				{"Shift+B", "Edit the six hex digits of the canvas color"},
+			}},
+			{title: "Apply and save", entries: []helpEntry{
+				{"Enter / r", "Apply for this session or reload saved appearance"},
+				{"g / c", "Confirm saving appearance globally or to the project config"},
+				{"Esc / q", "Cancel the preview and close the picker"},
+			}},
+		}},
+		{title: "Application", summary: "Shell, reload and quit", groups: []helpGroup{
+			{entries: []helpEntry{
+				{"Ctrl+L", "Reload configuration and detect terminal appearance"},
+				{"Ctrl+O", "Open command shell; Ctrl+O returns to Kranz"},
+				{"?", "Show this help"},
+				{"q", "Open quit confirmation: stop the runtime or detach"},
+				{"Ctrl+C", "Begin shutdown immediately, without quit confirmation"},
+			}},
 		}},
 	}
 }
 
+func (m *Model) helpWidth() int {
+	return max(8, min(78, m.width-16))
+}
+
 func (m *Model) helpBodyLines() []string {
-	availableWidth := max(20, min(78, m.width-16))
 	sections := helpSections()
-	lines := make([]string, 0, 64)
-	for sectionIndex, section := range sections {
-		if sectionIndex > 0 {
-			lines = append(lines, "")
+	width := m.helpWidth()
+	switch m.help.page {
+	case helpContents:
+		lines := make([]string, 0, len(sections))
+		for index, section := range sections {
+			lines = append(lines, renderHelpSectionRow(section, width, index == m.help.selection))
 		}
-		lines = append(lines, HelpSectionStyle.Render(section.title))
-		for _, entry := range section.entries {
-			lines = append(lines, renderHelpCell(entry.key, entry.desc, availableWidth)...)
+		return lines
+	case helpSearch:
+		return searchHelpLines(sections, m.help.input.Value(), width)
+	default:
+		var lines []string
+		for _, group := range sections[m.help.topic].groups {
+			if group.title != "" {
+				if len(lines) > 0 {
+					lines = append(lines, "")
+				}
+				lines = append(lines, ContextBarStyle.Render(ansi.Truncate(group.title, width, "…")))
+			}
+			for _, entry := range group.entries {
+				lines = append(lines, renderHelpCell(entry.key, entry.desc, width)...)
+			}
 		}
+		return lines
+	}
+}
+
+func renderHelpSectionRow(section helpSection, width int, selected bool) string {
+	prefix := "  "
+	if selected {
+		prefix = "› "
+	}
+	title := prefix + ansi.Truncate(section.title, max(1, width-2), "…")
+	if width >= 48 {
+		const summaryColumn = 24
+		title = padPlainLine(title, summaryColumn)
+		summary := ansi.Truncate(section.summary, width-summaryColumn-1, "…")
+		if !selected {
+			summary = ContextBarStyle.Render(summary)
+		}
+		title += summary
+	}
+	if selected {
+		return SelectionStyle.Render(padPlainLine(title, width))
+	}
+	return padPlainLine(title, width)
+}
+
+func searchHelpLines(sections []helpSection, query string, width int) []string {
+	query = strings.TrimSpace(query)
+	words := strings.Fields(strings.ToLower(query))
+	if len(words) == 0 {
+		return nil
+	}
+	matchesKey := func(entry helpEntry) bool {
+		return slices.ContainsFunc(strings.Split(entry.key, " / "), func(key string) bool {
+			return strings.EqualFold(key, query)
+		})
+	}
+	exactKey := slices.ContainsFunc(sections, func(section helpSection) bool {
+		return slices.ContainsFunc(section.groups, func(group helpGroup) bool {
+			return slices.ContainsFunc(group.entries, matchesKey)
+		})
+	})
+	var lines []string
+	for _, section := range sections {
+		var matches []string
+		for _, group := range section.groups {
+			for _, entry := range group.entries {
+				if exactKey {
+					if !matchesKey(entry) {
+						continue
+					}
+				} else {
+					text := strings.ToLower(section.title + " " + group.title + " " + entry.key + " " + entry.desc)
+					if slices.ContainsFunc(words, func(word string) bool { return !strings.Contains(text, word) }) {
+						continue
+					}
+				}
+				matches = append(matches, renderHelpCell(entry.key, entry.desc, width)...)
+			}
+		}
+		if len(matches) > 0 {
+			if len(lines) > 0 {
+				lines = append(lines, "")
+			}
+			lines = append(lines, HelpSectionStyle.Render(ansi.Truncate(section.title, width, "…")))
+			lines = append(lines, matches...)
+		}
+	}
+	if len(lines) == 0 {
+		return wrapHelpText("No matching shortcuts.", width)
 	}
 	return lines
 }
 
 func (m *Model) helpVisibleBodyHeight() int {
-	return min(24, max(1, m.height-16))
+	const chromeAndMargin = 11
+	return min(24, max(1, m.height-chromeAndMargin-len(m.helpFooterLines())))
 }
 
 func (m *Model) maxHelpOffset() int {
@@ -208,35 +399,33 @@ func (m *Model) maxHelpOffset() int {
 }
 
 func renderHelpCell(keyText, description string, width int) []string {
-	keyWidth := 14
-	descriptionLines := wrapHelpText(description, max(1, width-keyWidth-1))
+	if width < 42 {
+		var lines []string
+		for _, line := range wrapHelpText(keyText, width) {
+			lines = append(lines, HelpKeyStyle.Render(line))
+		}
+		for _, line := range wrapHelpText(description, width-2) {
+			lines = append(lines, "  "+line)
+		}
+		return lines
+	}
+	const keyWidth = 16
+	descriptionLines := wrapHelpText(description, width-keyWidth-1)
 	result := make([]string, 0, len(descriptionLines))
 	for index, line := range descriptionLines {
 		keyPart := strings.Repeat(" ", keyWidth)
 		if index == 0 {
-			keyPart = HelpKeyStyle.Render(fmt.Sprintf("%-*s", keyWidth, keyText))
+			keyPart = HelpKeyStyle.Render(padPlainLine(keyText, keyWidth))
 		}
 		cell := keyPart + " " + line
-		result = append(result, cell+strings.Repeat(" ", max(0, width-lipgloss.Width(cell))))
+		result = append(result, padPlainLine(cell, width))
 	}
 	return result
 }
 
 func wrapHelpText(value string, width int) []string {
-	words := strings.Fields(value)
-	if len(words) == 0 {
-		return []string{""}
-	}
-	lines := []string{words[0]}
-	for _, word := range words[1:] {
-		last := len(lines) - 1
-		if len(lines[last])+1+len(word) <= width {
-			lines[last] += " " + word
-		} else {
-			lines = append(lines, word)
-		}
-	}
-	return lines
+	wrapped := ansi.Wordwrap(value, width, "")
+	return strings.Split(ansi.Hardwrap(wrapped, width, false), "\n")
 }
 
 // renderHealthHistoryView renders readiness and liveness history.

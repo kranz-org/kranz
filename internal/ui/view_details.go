@@ -13,6 +13,7 @@ import (
 	"github.com/kranz-org/kranz/internal/actionparams"
 	"github.com/kranz-org/kranz/internal/app"
 	"github.com/kranz-org/kranz/internal/config"
+	"github.com/kranz-org/kranz/internal/resource"
 	"github.com/kranz-org/kranz/internal/uptime"
 )
 
@@ -367,7 +368,11 @@ func (m *Model) serviceDetailLines(svc *app.ServiceSnapshot, contentWidth int) [
 		lines = append(lines, detailFieldLines("START", StartingBadgeStyle.Render(reason), contentWidth)...)
 	}
 	directory := displayServiceDirectory(svc.Config.Dir, m.workingDirectory)
-	lines = append(lines, pidDirectoryDetailLines(svc.State.PID, directory, contentWidth)...)
+	var processes []resource.Process
+	if result := m.detailProcesses.result; !svc.Config.IsDetached() && result.key == m.detailProcessKey(svc) {
+		processes = result.processes
+	}
+	lines = append(lines, pidDirectoryDetailLines(svc.State.PID, processes, directory, contentWidth)...)
 	lines = append(lines, runtimeDetailLines(svc, contentWidth)...)
 	if svc.Config.Description != "" {
 		lines = append(lines, detailFieldLines("ABOUT", svc.Config.Description, contentWidth)...)
@@ -775,9 +780,43 @@ func detailFieldLines(label, value string, contentWidth int) []string {
 	return append(lines, detailArrowValueLines(value, contentWidth)...)
 }
 
-func pidDirectoryDetailLines(pid int, directory string, contentWidth int) []string {
-	pidValue := strconv.Itoa(pid)
-	lines := []string{DetailLabelStyle.Render("PID") + " " + detailValue(pidValue)}
+func pidDirectoryDetailLines(pid int, processes []resource.Process, directory string, contentWidth int) []string {
+	if len(processes) == 0 {
+		processes = []resource.Process{{PID: pid, Root: pid > 0}}
+	}
+	label := "PID"
+	if len(processes) > 1 {
+		label = "PIDs"
+	}
+	pidWidth := 1
+	for _, process := range processes {
+		pidWidth = max(pidWidth, len(strconv.Itoa(process.PID)))
+	}
+
+	var lines []string
+	for index, process := range processes {
+		prefix := label
+		if index > 0 {
+			prefix = strings.Repeat(" ", len(label))
+		}
+		line := DetailLabelStyle.Render(prefix) + " " + PortStyle.Render(fmt.Sprintf("%*d", pidWidth, process.PID))
+		name := strings.TrimSpace(resourceLabel(process.Name))
+		if process.Root {
+			if name == "" {
+				name = "root"
+			} else {
+				name += " · root"
+			}
+		}
+		if name == "" {
+			lines = append(lines, line)
+		} else if lipgloss.Width(line+" "+name) <= contentWidth {
+			lines = append(lines, line+" "+ContextBarStyle.Render(name))
+		} else {
+			lines = append(lines, line)
+			lines = append(lines, detailArrowValueLines(name, contentWidth)...)
+		}
+	}
 	return append(lines, wrappedLabeledDetailLines("DIR", directory, contentWidth)...)
 }
 

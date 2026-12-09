@@ -217,6 +217,7 @@ func TestResourceTableFooterCompactsWhenHeightIsLimited(t *testing.T) {
 func TestResourceDetailFooterFitsOneRowWhenWideEnough(t *testing.T) {
 	model := newTestModel()
 	model.resources.service = "sample-worker"
+	model.resources.parents = []resourceLocation{{group: "service"}}
 	const back = "[Esc] Services"
 	const controls = "[Space] Pause  [w] Window  [r] Refresh"
 	const joined = controls + "  " + back

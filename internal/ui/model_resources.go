@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
@@ -81,11 +82,15 @@ type resourceResultMsg struct {
 }
 
 func (m *Model) openResources() tea.Cmd {
+	return m.openResourceView(resourceLocation{group: "service"}, []resourceLocation{{all: true, group: "runtime"}})
+}
+
+func (m *Model) openResourceView(location resourceLocation, parents []resourceLocation) tea.Cmd {
 	state := &m.resources
 	state.cancelRead()
 	m.resources = resourceView{
-		resourceLocation: resourceLocation{group: "service"},
-		parents:          []resourceLocation{{all: true, group: "runtime"}},
+		resourceLocation: location,
+		parents:          parents,
 		activeOnly:       true,
 		generation:       state.generation + 1,
 	}
@@ -170,8 +175,10 @@ func (m *Model) handleResourceResult(msg resourceResultMsg) tea.Cmd {
 		}
 		return nil
 	}
-	state.failed = msg.err != nil
-	if msg.err == nil {
+	var selector *resource.SelectorError
+	missingService := state.service != "" && errors.As(msg.err, &selector) && selector.Code == "selector_not_found"
+	state.failed = msg.err != nil && !missingService
+	if !state.failed {
 		state.snapshot = msg.snapshot
 		state.total = nil
 		if supervisor := state.snapshot.Supervisor; supervisor != nil && state.group == "service" && !state.showDetail() && !state.all {

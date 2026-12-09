@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/kranz-org/kranz/internal/app"
 	"github.com/kranz-org/kranz/internal/config"
+	"github.com/kranz-org/kranz/internal/resource"
 	"github.com/muesli/termenv"
 )
 
@@ -292,7 +293,7 @@ func TestLongDetailFieldWrapsBelowItsLabel(t *testing.T) {
 }
 
 func TestPIDAndDirectoryUseSeparateLinesAndDirectoryWraps(t *testing.T) {
-	lines := pidDirectoryDetailLines(0, "apps/event-processor/a-very-long-subdirectory", 28)
+	lines := pidDirectoryDetailLines(0, nil, "apps/event-processor/a-very-long-subdirectory", 28)
 	plain := ansi.Strip(strings.Join(lines, "\n"))
 	if !strings.HasPrefix(plain, "PID 0\nDIR apps/") || strings.Contains(plain, "↳") {
 		t.Fatalf("narrow PID/DIR layout is not a plain labeled block:\n%s", plain)
@@ -303,9 +304,63 @@ func TestPIDAndDirectoryUseSeparateLinesAndDirectoryWraps(t *testing.T) {
 		}
 	}
 
-	wide := ansi.Strip(strings.Join(pidDirectoryDetailLines(0, "apps/event-processor", 80), "\n"))
+	wide := ansi.Strip(strings.Join(pidDirectoryDetailLines(0, nil, "apps/event-processor", 80), "\n"))
 	if wide != "PID 0\nDIR apps/event-processor" {
 		t.Fatalf("wide PID/DIR layout = %q, want separate lines", wide)
+	}
+}
+
+func TestServiceDetailsRefreshesNamedProcesses(t *testing.T) {
+	m := newTestModel()
+	defer m.Shutdown()
+	api := &resourceWindowTestAPI{API: m.app}
+	m.app = api
+	profile := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.TrueColor)
+	t.Cleanup(func() { lipgloss.SetColorProfile(profile) })
+
+	svc := m.FocusedService()
+	svc.State.Status, svc.State.PID, svc.State.Run = config.StatusRunning, 7200, 1
+	sampledAt := time.Now()
+	svc.State.StartedAt = sampledAt.Add(-time.Second)
+	setProcesses := func(processes ...resource.Process) {
+		api.snapshot.Rows = []resource.Row{{
+			Service: svc.Name, State: "running", LastSampleAt: &sampledAt, Processes: processes,
+		}}
+	}
+	refresh := func() {
+		t.Helper()
+		m.detailProcesses.checked = time.Time{}
+		cmd := m.refreshDetailProcesses()
+		if cmd == nil || m.refreshDetailProcesses() != nil {
+			t.Fatal("expected one in-flight read of the focused service's processes")
+		}
+		m.update(cmd())
+	}
+	details := func(width int) string {
+		return strings.Join(m.serviceDetailLines(svc, width), "\n")
+	}
+
+	root := resource.Process{PID: 7200, Name: "launcher", Root: true}
+	setProcesses(resource.Process{PID: 7100, Name: "worker-old"}, root)
+	refresh()
+	if got := details(80); !strings.Contains(got, PortStyle.Render("7200")) ||
+		!strings.Contains(ansi.Strip(got), "PIDs 7200 launcher · root\n     7100 worker-old") {
+		t.Fatalf("expected blue PIDs, names and root first:\n%s", ansi.Strip(got))
+	}
+
+	setProcesses(root, resource.Process{PID: 7300, Name: "worker-new"})
+	refresh()
+	if got := ansi.Strip(details(20)); strings.Contains(got, "7100") ||
+		!strings.Contains(got, "7300 worker-new") || !strings.Contains(got, "launcher · root") {
+		t.Fatalf("expected the replacement process and root marker in narrow details:\n%s", got)
+	}
+
+	svc.State.PID, svc.State.Run = 7400, 2
+	refresh()
+	if got := ansi.Strip(details(80)); !strings.Contains(got, "PID 7400 root") ||
+		strings.Contains(got, "7300") || strings.Contains(got, "launcher") {
+		t.Fatalf("expected only the new root while waiting for a matching sample:\n%s", got)
 	}
 }
 

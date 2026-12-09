@@ -1,9 +1,13 @@
 # Keyboard shortcuts
 
 This is the complete keyboard shortcut reference for the Kranz terminal UI.
-Press `?` inside Kranz to open a compact, scrollable help reference without leaving the
-terminal. Mouse interaction is also available for panels, rows, checkboxes,
-modal actions, search controls, and the theme picker.
+Press `?` inside Kranz to open the help section list. Start typing to search
+shortcuts and descriptions across all sections, or select a section with the
+arrow keys and open it with `Enter`. Within a section, `/` opens search and
+`Esc` returns to the section list. Press `Esc` from the list to close help.
+Use `Page Up` and `Page Down` to move through longer lists or results.
+Mouse interaction is also available for panels, rows, checkboxes, modal
+actions, search controls, and the theme picker.
 
 ## Navigation
 
@@ -54,7 +58,8 @@ The viewer stays open during execution and shows the result in either view.
 
 ### CPU and memory
 
-Press `Ctrl+P` to open Resources. The service table shows lifecycle states
+Press `Shift+P` from the dashboard to open resource details for the focused
+service. Press `Ctrl+P` to open the Resources list. It shows lifecycle states
 alongside the latest samples. It opens with active services, including queued
 services, services starting or waiting for readiness, and services stopping.
 
@@ -70,7 +75,7 @@ services, services starting or waiting for readiness, and services stopping.
 | `↑` from the first row | Focus the sort header on a live list. Use `←` or `→` to choose a column, `a` or `d` to set ascending or descending order, and `↓` to return to the rows |
 | `w` | Cycle the chart window through 1, 2, 5, and 10 minutes and 1 hour |
 | `r` | Cycle the live refresh interval through 1, 2, 5, and 10 seconds |
-| `Esc` | Return from details to the parent list, or close Resources from a list |
+| `Esc` | Return from details to the parent list, or close Resources from a list or directly opened details |
 | `Ctrl+P` or `q` | Close Resources |
 
 Click a sortable column heading to change the sort. To see another runtime's
@@ -201,6 +206,7 @@ deletes a completed run after confirmation; active runs cannot be deleted.
 | Key | Action |
 | --- | --- |
 | `Ctrl+P` | Open Resources |
+| `Shift+P` | Open resource details for the focused service. Press `Esc` to close directly. |
 | `Ctrl+T` | Theme and appearance picker |
 | `Ctrl+L` | Apply detected configuration changes and reload terminal appearance |
 | `Ctrl+O` | Hand terminal to a shell; press again to return |

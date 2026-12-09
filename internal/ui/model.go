@@ -297,6 +297,8 @@ type Model struct {
 	portScanID   int
 	portScanBusy bool
 
+	detailProcesses detailProcessRead
+
 	logRowCache         [logSlotCount]*logRowMetrics
 	focusReported       func()
 	lastAppearanceProbe time.Time
@@ -332,7 +334,7 @@ type Model struct {
 	width           int
 	height          int
 	ready           bool
-	helpOffset      int
+	help            helpState
 	infoModalOffset int
 	// configMapOffset and configMapView hold the read-only configuration
 	// provenance modal's scroll position and reading direction. Opening it
@@ -649,7 +651,7 @@ func (m *Model) Init() tea.Cmd {
 	// The tick is only the backstop; read the appearance once straight away so
 	// startup does not wait a whole interval for the first answer.
 	return tea.Batch(m.pollServices(), m.scanFocusedPorts(true), m.pollSystemAppearance(), m.probeSystemAppearance(),
-		m.watchCurrentClientDone(), m.syncLogCommands())
+		m.watchCurrentClientDone(), m.syncLogCommands(), m.refreshDetailProcesses())
 }
 
 func (m *Model) pollServices() tea.Cmd {
@@ -677,6 +679,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	switch msg := msg.(type) {
+	case detailProcessesMsg:
+		m.detailProcesses.busy = false
+		if msg.key.session == m.sessionGeneration {
+			m.detailProcesses.result = msg
+		}
+		return m, nil
 	case resourceResultMsg:
 		return m, m.handleResourceResult(msg)
 	case resourceRefreshMsg:
@@ -879,6 +887,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(
 			m.pollServices(),
 			m.scanFocusedPorts(false),
+			m.refreshDetailProcesses(),
 			m.checkConfigChanges(),
 			m.refreshRuntimeListIfVisible(),
 		)
@@ -959,6 +968,9 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			var command tea.Cmd
 			m.paramInput, command = m.paramInput.Update(msg)
 			return m, command
+		}
+		if m.mode == ModeHelp && m.help.page != helpTopic {
+			return m, m.updateHelpSearch(msg)
 		}
 		return m, nil
 	}

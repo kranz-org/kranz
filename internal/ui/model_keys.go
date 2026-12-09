@@ -36,7 +36,7 @@ func (m *Model) handleKeyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	// Search is a text-entry mode and must preserve the user's actual runes.
 	// Everywhere else, shortcuts follow their documented physical Latin keys.
-	if m.mode != ModeSearch && m.mode != ModeParamEdit {
+	if m.mode != ModeSearch && m.mode != ModeParamEdit && (m.mode != ModeHelp || m.help.page == helpTopic) {
 		msg = normalizeShortcutKey(msg)
 	}
 
@@ -102,6 +102,12 @@ func (m *Model) handleKeyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (m *Model) handleNormalKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if key.Matches(msg, m.keys.Resources) {
 		return m, m.openResources()
+	}
+	if key.Matches(msg, m.keys.ServiceUsage) {
+		if svc := m.serviceInDetails(); svc != nil {
+			return m, m.openResourceView(resourceLocation{group: "service", service: svc.Name}, nil)
+		}
+		return m, nil
 	}
 	if key.Matches(msg, m.keys.LogTool) {
 		return m, m.toggleLogCommand()
@@ -231,8 +237,7 @@ func (m *Model) handleViewKey(msg tea.KeyMsg) bool {
 		m.mode = ModeNotifications
 		return true
 	case key.Matches(msg, m.keys.Help):
-		m.helpOffset = 0
-		m.mode = ModeHelp
+		m.openHelp()
 		return true
 	case key.Matches(msg, m.keys.ConfigMap):
 		m.openConfigMap()
@@ -249,18 +254,6 @@ func (m *Model) handleViewKey(msg tea.KeyMsg) bool {
 	default:
 		return false
 	}
-}
-
-func (m *Model) handleHelpKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch {
-	case key.Matches(msg, m.keys.Up):
-		m.helpOffset = max(0, m.helpOffset-1)
-	case key.Matches(msg, m.keys.Down):
-		m.helpOffset = min(m.maxHelpOffset(), m.helpOffset+1)
-	case msg.String() == "esc", msg.String() == "q", msg.String() == "?":
-		m.mode = ModeNormal
-	}
-	return m, nil
 }
 
 func (m *Model) handleInfoModalKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
