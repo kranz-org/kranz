@@ -4,6 +4,11 @@ All notable changes to Kranz are documented here. The project follows [Semantic 
 
 ## [Unreleased]
 
+### Fixed
+
+- Process IDs and names in the TUI Details panel keep updating while
+  Resources or another dialog is open.
+
 ## [0.21.0] - 2026-12-09
 
 ### Added

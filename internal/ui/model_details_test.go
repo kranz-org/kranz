@@ -349,11 +349,18 @@ func TestServiceDetailsRefreshesNamedProcesses(t *testing.T) {
 		t.Fatalf("expected blue PIDs, names and root first:\n%s", ansi.Strip(got))
 	}
 
+	_, resourceQuery := m.Update(keyMessage("P"))
+	if resourceQuery == nil || m.mode != ModeResources || m.resources.service != svc.Name {
+		t.Fatal("expected Resources to open for the focused service")
+	}
+	defer m.closeResources()
+
 	setProcesses(root, resource.Process{PID: 7300, Name: "worker-new"})
+	m.Update(resourceQuery())
 	refresh()
 	if got := ansi.Strip(details(20)); strings.Contains(got, "7100") ||
 		!strings.Contains(got, "7300 worker-new") || !strings.Contains(got, "launcher · root") {
-		t.Fatalf("expected the replacement process and root marker in narrow details:\n%s", got)
+		t.Fatalf("expected the replacement process and root marker behind Resources:\n%s", got)
 	}
 
 	svc.State.PID, svc.State.Run = 7400, 2

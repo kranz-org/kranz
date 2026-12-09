@@ -36,7 +36,7 @@ func (m *Model) detailProcessKey(svc *app.ServiceSnapshot) detailProcessKey {
 
 func (m *Model) refreshDetailProcesses() tea.Cmd {
 	read := &m.detailProcesses
-	if read.busy || m.mode != ModeNormal || m.exiting || m.shutdownProgress != nil {
+	if read.busy || m.mode == ModeRuntimeLost || m.exiting || m.shutdownProgress != nil {
 		return nil
 	}
 	svc := m.serviceInDetails()
