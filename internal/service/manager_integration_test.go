@@ -2,9 +2,7 @@ package service
 
 import (
 	"context"
-	"fmt"
 	"net"
-	"os"
 	"strconv"
 	"testing"
 	"time"
@@ -12,6 +10,8 @@ import (
 	"github.com/kranz-org/kranz/internal/config"
 	"github.com/kranz-org/kranz/internal/health"
 	"github.com/kranz-org/kranz/internal/port"
+
+	"github.com/kranz-org/kranz/internal/testutil"
 )
 
 type managedPortScanner struct {
@@ -26,16 +26,14 @@ func (s managedPortScanner) Snapshot(context.Context) ([]port.Listener, error) {
 
 func TestManagerRestartAndShutdownReleasePort(t *testing.T) {
 	portNumber := reservePort(t)
-	command := fmt.Sprintf("%s -test.run=^TestKranzPortHelper$ -- %d", strconv.Quote(os.Args[0]), portNumber)
+	command := testutil.Script(t, "listen", strconv.Itoa(portNumber))
 	cfg := &config.Config{
 		Project: "lifecycle-test",
 		Services: map[string]config.Service{
 			"api": {
 				Command: command,
 				Dir:     ".",
-				Shell:   "sh",
 				Ports:   []int{portNumber},
-				Env:     map[string]string{"KRANZ_PORT_HELPER": "1"},
 			},
 		},
 	}
@@ -72,10 +70,10 @@ func TestManagerRestartAndShutdownReleasePort(t *testing.T) {
 
 func TestManagerWiresDetectedPortsIntoDynamicReadiness(t *testing.T) {
 	portNumber := reservePort(t)
-	command := fmt.Sprintf("%s -test.run=^TestKranzPortHelper$ -- %d", strconv.Quote(os.Args[0]), portNumber)
+	command := testutil.Script(t, "listen", strconv.Itoa(portNumber))
 	cfg := &config.Config{Project: "dynamic-health-test", Services: map[string]config.Service{
 		"api": {
-			Command: command, Dir: ".", Shell: "sh", Env: map[string]string{"KRANZ_PORT_HELPER": "1"},
+			Command: command, Dir: ".",
 			HealthCheck: &config.HealthCheckConfig{Readiness: &config.CheckConfig{
 				Type: config.CheckTCP, PortFrom: config.PortFromDetected, Interval: 10 * time.Millisecond, Timeout: 50 * time.Millisecond,
 			}},
@@ -100,38 +98,6 @@ func TestManagerWiresDetectedPortsIntoDynamicReadiness(t *testing.T) {
 		state := checker.GetHealth("api")
 		return state != nil && state.IsReady()
 	}, "dynamic readiness to use the manager listener snapshot")
-}
-
-func TestKranzPortHelper(t *testing.T) {
-	if os.Getenv("KRANZ_PORT_HELPER") != "1" {
-		return
-	}
-	separator := 0
-	for i, arg := range os.Args {
-		if arg == "--" {
-			separator = i
-			break
-		}
-	}
-	if separator == 0 || separator+1 >= len(os.Args) {
-		os.Exit(2)
-	}
-	portNumber, err := strconv.Atoi(os.Args[separator+1])
-	if err != nil {
-		os.Exit(2)
-	}
-	listener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", portNumber))
-	if err != nil {
-		os.Exit(3)
-	}
-	defer listener.Close() //nolint:errcheck // releasing a probe listener during cleanup.
-	for {
-		connection, acceptErr := listener.Accept()
-		if acceptErr != nil {
-			return
-		}
-		_ = connection.Close()
-	}
 }
 
 func reservePort(t *testing.T) int {

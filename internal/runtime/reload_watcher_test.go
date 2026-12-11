@@ -10,6 +10,7 @@ import (
 
 	"github.com/kranz-org/kranz/internal/app"
 	"github.com/kranz-org/kranz/internal/config"
+	"github.com/kranz-org/kranz/internal/testutil"
 )
 
 // A changed file stays pending until a client explicitly applies it, even
@@ -80,7 +81,8 @@ func TestChangedConfigWaitsForExplicitReloadWithoutAConnectedClient(t *testing.T
 func TestConnectedPollingReloadPreservesConfirmationToken(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "kranz.yaml")
-	data := "project: Polling\nservices:\n  api:\n    command: \"true\"\n    actions:\n      deploy:\n        command: \"true\"\n        confirm: true\n"
+	command := testutil.YAMLScalar(testutil.Script(t, "exit", "0"))
+	data := "project: Polling\nservices:\n  api:\n    command: " + command + "\n    actions:\n      deploy:\n        command: " + command + "\n        confirm: true\n"
 	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
 		t.Fatal(err)
 	}

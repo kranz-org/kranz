@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 
@@ -422,7 +424,8 @@ func sameProjectDirectory(left, right string) bool {
 		}
 		return absolute
 	}
-	return canonical(left) == canonical(right)
+	leftAbs, rightAbs := canonical(left), canonical(right)
+	return sameCanonicalDirectory(leftAbs, rightAbs)
 }
 
 // CreatedHere reports whether this process started the runtime through up. It
@@ -442,4 +445,16 @@ func (r *Resolver) forget(id string) {
 	if scope != nil && scope.close != nil {
 		_ = scope.close()
 	}
+}
+
+func sameCanonicalDirectory(left, right string) bool {
+	if left == right {
+		return true
+	}
+	if runtime.GOOS != "windows" || !strings.EqualFold(left, right) {
+		return false
+	}
+	a, aErr := os.Stat(left)
+	b, bErr := os.Stat(right)
+	return aErr != nil || bErr != nil || os.SameFile(a, b)
 }

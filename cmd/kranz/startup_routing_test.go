@@ -30,7 +30,7 @@ func TestRunTUIValidConfigStartsAndAttachesNormally(t *testing.T) {
 	useHelperBackgroundRuntimes(t)
 	directory := t.TempDir()
 	name := fmt.Sprintf("valid-config-test-%d", os.Getpid())
-	document := "project: " + name + "\nruntime:\n  name: " + name + "\nservices:\n  api:\n    command: sleep 60\n"
+	document := "project: " + name + "\nruntime:\n  name: " + name + "\nservices:\n  api:\n    command: " + yamlTestCommand(t, "sleep", "60s") + "\n"
 	if err := os.WriteFile(filepath.Join(directory, "kranz.yaml"), []byte(document), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +250,7 @@ func TestBareLaunchReattachesAfterTheDashboardDiesAbruptly(t *testing.T) {
 	useHelperBackgroundRuntimes(t)
 	directory := t.TempDir()
 	name := fmt.Sprintf("reattach-test-%d", os.Getpid())
-	document := "project: " + name + "\nruntime:\n  name: " + name + "\nservices:\n  api:\n    command: sleep 60\n"
+	document := "project: " + name + "\nruntime:\n  name: " + name + "\nservices:\n  api:\n    command: " + yamlTestCommand(t, "sleep", "60s") + "\n"
 	if err := os.WriteFile(filepath.Join(directory, "kranz.yaml"), []byte(document), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +277,7 @@ func TestBareLaunchReattachesAfterTheDashboardDiesAbruptly(t *testing.T) {
 
 	// The dashboard is gone and took its descriptor with it; the runtime
 	// itself is untouched and still owns the name.
-	if err := os.Remove(filepath.Join(os.TempDir(), fmt.Sprintf("kranz-%d", os.Getuid()), name+".json")); err != nil {
+	if err := os.Remove(testRuntimeMetadataPath(t, name)); err != nil {
 		t.Fatal(err)
 	}
 

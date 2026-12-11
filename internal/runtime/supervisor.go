@@ -18,7 +18,7 @@ import (
 )
 
 // Supervisor hosts one app.API implementation (always a *app.Local today)
-// and answers requests from Client connections over a Unix socket. It is the
+// and answers requests from Client connections over local IPC. It is the
 // runtime's supervisor host: the README's "Runtime supervisor является
 // единственным владельцем process-supervised сервисов" — Supervisor does not
 // duplicate that ownership, it just exposes the one Local instance it wraps
@@ -30,11 +30,11 @@ type Supervisor struct {
 	resourceStartedAt time.Time
 	resourceDone      chan struct{}
 
-	listener   *net.UnixListener
+	listener   net.Listener
 	socketPath string
 
 	connMu  sync.Mutex
-	conns   map[*net.UnixConn]struct{}
+	conns   map[net.Conn]struct{}
 	closing bool
 
 	// connected records who is attached, not just how many. A runtime is
@@ -78,7 +78,7 @@ func NewSupervisor(local *app.Local, session ...*SessionHandle) *Supervisor {
 		resourceName:      name,
 		resourceStartedAt: startedAt,
 		local:             local,
-		conns:             make(map[*net.UnixConn]struct{}),
+		conns:             make(map[net.Conn]struct{}),
 		connected:         make(map[uint64]ClientInfo),
 		closed:            make(chan struct{}),
 		shutdownRequested: make(chan struct{}),
@@ -97,7 +97,7 @@ func (s *Supervisor) ShutdownRequested() <-chan struct{} { return s.shutdownRequ
 // read it from Close — a Serve that bound the socket itself, in the goroutine
 // Close might already be racing against, could not make that guarantee.
 func (s *Supervisor) Listen(socketPath string) error {
-	listener, err := listenUnix(socketPath)
+	listener, err := listenEndpoint(socketPath)
 	if err != nil {
 		return err
 	}
@@ -116,7 +116,7 @@ func (s *Supervisor) Serve() error {
 		return errors.New("runtime: Serve called before Listen")
 	}
 	for {
-		conn, err := s.listener.AcceptUnix()
+		conn, err := s.listener.Accept()
 		if err != nil {
 			select {
 			case <-s.closed:
@@ -156,7 +156,7 @@ func (s *Supervisor) Close() error {
 		close(s.closed)
 		s.connMu.Lock()
 		s.closing = true
-		connections := make([]*net.UnixConn, 0, len(s.conns))
+		connections := make([]net.Conn, 0, len(s.conns))
 		for conn := range s.conns {
 			connections = append(connections, conn)
 		}
@@ -175,7 +175,7 @@ func (s *Supervisor) Close() error {
 	return s.closeErr
 }
 
-func (s *Supervisor) handleConn(conn *net.UnixConn) {
+func (s *Supervisor) handleConn(conn net.Conn) {
 	defer func() { _ = conn.Close() }()
 	if err := verifyPeerUser(conn); err != nil {
 		return

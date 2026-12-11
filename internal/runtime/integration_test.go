@@ -4,19 +4,26 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/kranz-org/kranz/internal/actionparams"
 	"github.com/kranz-org/kranz/internal/app"
 	"github.com/kranz-org/kranz/internal/config"
 	"github.com/kranz-org/kranz/internal/service"
+	"github.com/kranz-org/kranz/internal/testutil"
 )
+
+func TestKranzHelperProcess(_ *testing.T) { testutil.RunHelper() }
 
 // startTestSupervisor wires a Local for cfg behind a Supervisor listening on
 // a fresh throwaway socket, and returns a dialed Client plus a cleanup that
-// tears both down. It is the RPC-boundary equivalent of the manual smoke
-// test поток 1 ran by hand against examples/*/kranz.yaml.
+// tears both down.
 func startTestSupervisor(t *testing.T, cfg *config.Config, configPaths []string) (*Client, func()) {
 	return startTestSupervisorIdentity(t, cfg, configPaths, ClientIdentity{Surface: "cli", Label: "Kranz CLI"})
 }
@@ -69,11 +76,17 @@ func startTestSupervisorIdentity(t *testing.T, cfg *config.Config, configPaths [
 }
 
 func TestSupervisorClientDriveARealServiceLifecycle(t *testing.T) {
-	cfg, err := config.LoadFiles([]string{"../../examples/native/kranz.yaml"})
+	path := filepath.Join(t.TempDir(), "kranz.yaml")
+	command := testutil.YAMLScalar(testutil.Script(t, "stdout-sleep", "checking schema\n", "100ms"))
+	document := fmt.Sprintf("project: RPC lifecycle\nservices:\n  migrate:\n    command: %s\n", command)
+	if err := os.WriteFile(path, []byte(document), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.LoadFiles([]string{path})
 	if err != nil {
 		t.Fatalf("load config: %v", err)
 	}
-	client, cleanup := startTestSupervisor(t, cfg, []string{"../../examples/native/kranz.yaml"})
+	client, cleanup := startTestSupervisor(t, cfg, []string{path})
 	defer cleanup()
 
 	project := client.Project()
@@ -179,7 +192,7 @@ func TestSupervisorCloseDisconnectsAllAttachedClients(t *testing.T) {
 
 func TestStartedServiceOutlivesCompletedRPCRequest(t *testing.T) {
 	cfg := &config.Config{Project: "RPC lifetime", Services: map[string]config.Service{
-		"worker": {Command: "sleep 60"},
+		"worker": {Command: testutil.Script(t, "sleep", "60s")},
 	}}
 	client, cleanup := startTestSupervisor(t, cfg, nil)
 	defer cleanup()
@@ -200,7 +213,7 @@ func TestSupervisorClientRunNonInteractiveAction(t *testing.T) {
 	cfg := &config.Config{
 		Project: "RPC Actions",
 		ActionGroups: map[string]config.ActionGroup{
-			"ops": {Actions: map[string]config.Action{"ping": {Command: "echo pong"}}},
+			"ops": {Actions: map[string]config.Action{"ping": {Command: testutil.Script(t, "echo", "pong")}}},
 		},
 	}
 	client, cleanup := startTestSupervisor(t, cfg, nil)
@@ -226,7 +239,7 @@ func TestSupervisorClientRunNonInteractiveAction(t *testing.T) {
 
 func TestRunCatalogPreservesConnectionProvenanceAcrossRPC(t *testing.T) {
 	cfg := &config.Config{Project: "RPC provenance", ActionGroups: map[string]config.ActionGroup{
-		"ops": {Actions: map[string]config.Action{"ping": {Command: "echo pong"}}},
+		"ops": {Actions: map[string]config.Action{"ping": {Command: testutil.Script(t, "echo", "pong")}}},
 	}}
 	client, cleanup := startTestSupervisorIdentity(t, cfg, nil, ClientIdentity{Surface: "mcp", Label: "agent session"})
 	defer cleanup()
@@ -276,7 +289,7 @@ func TestSupervisorSanitizesClientIdentity(t *testing.T) {
 
 func TestDeleteRunCrossesRPCWithTypedErrors(t *testing.T) {
 	cfg := &config.Config{Project: "RPC delete", ActionGroups: map[string]config.ActionGroup{
-		"ops": {Actions: map[string]config.Action{"ping": {Command: "echo pong", Shell: "/bin/sh"}}},
+		"ops": {Actions: map[string]config.Action{"ping": {Command: testutil.Script(t, "echo", "pong")}}},
 	}}
 	client, cleanup := startTestSupervisor(t, cfg, nil)
 	defer cleanup()
@@ -298,7 +311,7 @@ func TestDeleteRunCrossesRPCWithTypedErrors(t *testing.T) {
 
 func TestExecutePlanPreservesFailedActionRunAcrossIPC(t *testing.T) {
 	cfg := &config.Config{Project: "RPC Failed Action", ActionGroups: map[string]config.ActionGroup{
-		"ops": {Actions: map[string]config.Action{"fail": {Command: "exit 7", Shell: "/bin/sh"}}},
+		"ops": {Actions: map[string]config.Action{"fail": {Command: testutil.Script(t, "exit", "7")}}},
 	}}
 	client, cleanup := startTestSupervisor(t, cfg, nil)
 	defer cleanup()
@@ -315,7 +328,7 @@ func TestExecutePlanPreservesFailedActionRunAcrossIPC(t *testing.T) {
 
 func TestExecutePlanRequestCancellationDoesNotCancelAction(t *testing.T) {
 	cfg := &config.Config{Project: "RPC Durable Action", ActionGroups: map[string]config.ActionGroup{
-		"ops": {Actions: map[string]config.Action{"slow": {Command: "sleep 0.1; echo done", Shell: "/bin/sh"}}},
+		"ops": {Actions: map[string]config.Action{"slow": {Command: testutil.Script(t, "sleep", "100ms")}}},
 	}}
 	client, cleanup := startTestSupervisor(t, cfg, nil)
 	defer cleanup()
@@ -355,11 +368,12 @@ func TestExecutePlanRequestCancellationDoesNotCancelAction(t *testing.T) {
 }
 
 func TestSupervisorClientInteractiveActionLeaseRoundTrips(t *testing.T) {
+	script := testutil.Script(t, "exit", "0")
 	cfg := &config.Config{
 		Project: "RPC Interactive",
 		Services: map[string]config.Service{
-			"app": {Command: "sleep 60", Actions: map[string]config.Action{
-				"console": {Command: "exit 0", Shell: "/bin/sh", Interactive: boolPointer(true)},
+			"app": {Command: testutil.Script(t, "sleep", "60s"), Actions: map[string]config.Action{
+				"console": {Command: script, Interactive: boolPointer(true)},
 			}},
 		},
 	}
@@ -371,8 +385,8 @@ func TestSupervisorClientInteractiveActionLeaseRoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatalf("acquire: %v", err)
 	}
-	if action.Command != "exit 0" {
-		t.Fatalf("resolved action = %#v", action)
+	if action.Command != script {
+		t.Fatal("resolved action lost its command")
 	}
 	if lease == "" {
 		t.Fatal("empty lease")
@@ -397,12 +411,13 @@ func TestSupervisorClientInteractiveActionLeaseRoundTrips(t *testing.T) {
 }
 
 func TestSupervisorClientParameterizedInteractivePlanRoundTrips(t *testing.T) {
+	base := testutil.Argv(t, "echo")
 	cfg := &config.Config{
 		Project: "RPC Interactive Params",
 		ActionGroups: map[string]config.ActionGroup{
 			"tools": {Actions: map[string]config.Action{
 				"console": {
-					Interactive: boolPointer(true), Run: config.ArgvList{"/bin/echo"},
+					Interactive: boolPointer(true), Run: config.ArgvList(base),
 					Params: map[string]config.ActionParam{
 						"mode": {Type: "select", Options: config.ActionParamOptions{{Value: "safe"}, {Value: "write"}}, Default: "safe", Arg: "--mode"},
 					},
@@ -425,7 +440,8 @@ func TestSupervisorClientParameterizedInteractivePlanRoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatalf("confirmed handoff: %v", err)
 	}
-	if lease == "" || plan.CommandPreview != "/bin/echo --mode write" || len(action.Argv) != 3 {
+	want := append(base, "--mode", "write")
+	if lease == "" || plan.CommandPreview != actionparams.Preview(want) || !slices.Equal(action.Argv, want) {
 		t.Fatalf("wire handoff = plan %#v, action %#v, lease %q", plan, action, lease)
 	}
 	command := app.BuildInteractiveCommand(action)
@@ -445,8 +461,8 @@ func TestDisconnectReleasesInteractiveActionLease(t *testing.T) {
 	cfg := &config.Config{
 		Project: "RPC Interactive Disconnect",
 		Services: map[string]config.Service{
-			"app": {Command: "sleep 60", Actions: map[string]config.Action{
-				"console": {Command: "exit 0", Shell: "/bin/sh", Interactive: boolPointer(true)},
+			"app": {Command: testutil.Script(t, "sleep", "60s"), Actions: map[string]config.Action{
+				"console": {Command: testutil.Script(t, "exit", "0"), Interactive: boolPointer(true)},
 			}},
 		},
 	}
@@ -500,10 +516,10 @@ func TestSupervisorClientContextCancellationInterruptsAWaitingStart(t *testing.T
 	cfg := &config.Config{
 		Project: "RPC Cancel",
 		Services: map[string]config.Service{
-			"dependency": {Command: "sleep 60", HealthCheck: &config.HealthCheckConfig{
-				Readiness: &config.CheckConfig{Type: config.CheckCommand, Command: "exit 1", Interval: 10 * time.Millisecond},
+			"dependency": {Command: testutil.Script(t, "sleep", "60s"), HealthCheck: &config.HealthCheckConfig{
+				Readiness: &config.CheckConfig{Type: config.CheckCommand, Command: testutil.Script(t, "exit", "1"), Interval: 10 * time.Millisecond},
 			}},
-			"dependent": {Command: "sleep 60", DependsOn: []string{"dependency"}},
+			"dependent": {Command: testutil.Script(t, "sleep", "60s"), DependsOn: []string{"dependency"}},
 		},
 	}
 	client, cleanup := startTestSupervisor(t, cfg, nil)
@@ -542,11 +558,17 @@ func TestSupervisorClientContextCancellationInterruptsAWaitingStart(t *testing.T
 }
 
 func TestChangesGraphAndPreflightCrossTheIPCBoundary(t *testing.T) {
-	cfg, err := config.LoadFiles([]string{"../../examples/native/kranz.yaml"})
+	path := filepath.Join(t.TempDir(), "kranz.yaml")
+	command := testutil.YAMLScalar(testutil.Script(t, "sleep", "60s"))
+	document := fmt.Sprintf("project: RPC changes\nservices:\n  api:\n    command: %s\n  worker:\n    command: %s\n    depends_on: [api]\n", command, command)
+	if err := os.WriteFile(path, []byte(document), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.LoadFiles([]string{path})
 	if err != nil {
 		t.Fatalf("load config: %v", err)
 	}
-	client, cleanup := startTestSupervisor(t, cfg, []string{"../../examples/native/kranz.yaml"})
+	client, cleanup := startTestSupervisor(t, cfg, []string{path})
 	defer cleanup()
 
 	before, err := client.Changes(app.ChangeQuery{})
@@ -584,9 +606,9 @@ func TestChangesGraphAndPreflightCrossTheIPCBoundary(t *testing.T) {
 func TestPrerequisiteFailureAndWaitTimeoutKeepTheirIdentityAcrossIPC(t *testing.T) {
 	cfg := &config.Config{Project: "Prerequisites", ServiceOrder: []string{"api"}, Services: map[string]config.Service{
 		"api": {
-			Command: "sleep 30", Shell: "/bin/sh",
+			Command:     testutil.Script(t, "sleep", "30s"),
 			BeforeStart: []config.Prerequisite{{Action: "preflight", Run: config.PrerequisiteAlways}},
-			Actions:     map[string]config.Action{"preflight": {Command: "exit 3", Shell: "/bin/sh"}},
+			Actions:     map[string]config.Action{"preflight": {Command: testutil.Script(t, "exit", "3")}},
 			ActionOrder: []string{"preflight"},
 		},
 	}}

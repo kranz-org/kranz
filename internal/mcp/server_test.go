@@ -15,7 +15,10 @@ import (
 	"github.com/kranz-org/kranz/internal/app"
 	"github.com/kranz-org/kranz/internal/config"
 	kranzruntime "github.com/kranz-org/kranz/internal/runtime"
+	"github.com/kranz-org/kranz/internal/testutil"
 )
+
+func TestKranzHelperProcess(_ *testing.T) { testutil.RunHelper() }
 
 func testServer(t *testing.T) (*Server, *app.Local) {
 	t.Helper()
@@ -28,10 +31,10 @@ func testServer(t *testing.T) (*Server, *app.Local) {
 			"PUBLIC_URL":   "https://example.com",
 		}, Actions: map[string]config.Action{
 			"shell":   {Command: "sh", Interactive: &interactive},
-			"migrate": {Command: "printf 'migrated\\n'", Shell: "/bin/sh"},
-			"deploy":  {Command: "exit 0", Shell: "/bin/sh", Confirm: &confirm},
-			"fail":    {Command: "exit 7", Shell: "/bin/sh"},
-			"slow":    {Command: "sleep 0.1; echo done", Shell: "/bin/sh"},
+			"migrate": {Argv: testutil.Argv(t, "echo", "migrated")},
+			"deploy":  {Argv: testutil.Argv(t, "exit", "0"), Confirm: &confirm},
+			"fail":    {Argv: testutil.Argv(t, "exit", "7")},
+			"slow":    {Argv: testutil.Argv(t, "sleep", "100ms")},
 		}, ActionOrder: []string{"shell", "migrate", "deploy", "fail", "slow"}},
 	}, ServiceOrder: []string{"api"}}
 	local := app.NewLocal(cfg, nil, app.Options{SessionID: "session-1"})
@@ -231,7 +234,8 @@ func TestActionRequestCancellationLeavesActionRunning(t *testing.T) {
 	if result.Error == nil || result.Error.Code != "cancelled" {
 		t.Fatalf("cancel response = %#v", result)
 	}
-	deadline = time.Now().Add(time.Second)
+	// A race-instrumented reexec also waits for the race runtime before exiting.
+	deadline = time.Now().Add(5 * time.Second)
 	for {
 		state, _ := local.ActionState(id)
 		if state.Status == app.ActionSucceeded {

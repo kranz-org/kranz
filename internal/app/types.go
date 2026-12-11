@@ -15,6 +15,7 @@ import (
 	"github.com/kranz-org/kranz/internal/config"
 	"github.com/kranz-org/kranz/internal/health"
 	"github.com/kranz-org/kranz/internal/service"
+	"github.com/kranz-org/kranz/internal/shell"
 )
 
 // ResolveCheckTarget re-exports health.ResolveCheckTarget: it resolves a
@@ -170,11 +171,7 @@ func BuildInteractiveCommand(action config.Action) *exec.Cmd {
 	if len(action.Argv) > 0 {
 		command = exec.Command(action.Argv[0], action.Argv[1:]...)
 	} else {
-		shell := action.Shell
-		if shell == "" {
-			shell = "sh"
-		}
-		command = exec.Command(shell, "-c", action.Command)
+		command = shell.Command(action.Shell, action.Command)
 	}
 	command.Dir = action.Dir
 	command.Env = os.Environ()

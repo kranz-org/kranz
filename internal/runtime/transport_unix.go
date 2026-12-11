@@ -1,18 +1,18 @@
+//go:build unix
+
 package runtime
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // NewSocketDir creates a fresh, owner-only runtime directory under the OS
-// temporary directory and returns the Unix socket path inside it. This
-// stream has no session registry yet (that is поток 4's job — stable names,
-// IDs, and a well-known runtime path), so every run gets its own throwaway,
-// randomly named directory: nothing here is meant to be discovered by a
-// second process yet, only to prove the socket protocol end to end.
+// temporary directory and returns the Unix socket path inside it.
 func NewSocketDir() (dir, socketPath string, cleanup func(), err error) {
 	dir, err = os.MkdirTemp("", "kranz-runtime-*")
 	if err != nil {
@@ -25,6 +25,22 @@ func NewSocketDir() (dir, socketPath string, cleanup func(), err error) {
 	socketPath = filepath.Join(dir, "kranz.sock")
 	cleanup = func() { _ = os.RemoveAll(dir) }
 	return dir, socketPath, cleanup, nil
+}
+
+func listenEndpoint(endpoint string) (net.Listener, error) { return listenUnix(endpoint) }
+
+func dialEndpoint(ctx context.Context, endpoint string) (net.Conn, error) {
+	return (&net.Dialer{}).DialContext(ctx, "unix", endpoint)
+}
+
+func dialEndpointTimeout(endpoint string, timeout time.Duration) (net.Conn, error) {
+	return net.DialTimeout("unix", endpoint, timeout)
+}
+
+func cleanupEndpoint(endpoint string) { _ = os.Remove(endpoint) }
+
+func sessionEndpoint(socketRoot, id string) (string, error) {
+	return filepath.Join(socketRoot, "s-"+id+".sock"), nil
 }
 
 // listenUnix binds socketPath and restricts it to the owner. net.Listen

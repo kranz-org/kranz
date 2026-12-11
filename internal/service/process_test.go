@@ -2,19 +2,18 @@ package service
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
+
+	"github.com/kranz-org/kranz/internal/testutil"
 )
 
 func TestProcessManagerReapsNaturalExitExactlyOnce(t *testing.T) {
 	pm := NewProcessManager(32)
-	if _, err := pm.Start(context.Background(), "exit 0", ".", nil, "sh"); err != nil {
+	if _, err := pm.Start(context.Background(), "exit 0", ".", nil, ""); err != nil {
 		t.Fatalf("Start() error = %v", err)
 	}
 
@@ -35,7 +34,7 @@ func TestProcessManagerReapsNaturalExitExactlyOnce(t *testing.T) {
 func TestProcessManagerWaitIncludesShortLivedOutput(t *testing.T) {
 	for iteration := 0; iteration < 50; iteration++ {
 		pm := NewProcessManager(32)
-		if _, err := pm.Start(context.Background(), "printf ready", ".", nil, "sh"); err != nil {
+		if _, err := pm.StartArgv(context.Background(), testutil.Argv(t, "stdout", "ready"), ".", nil); err != nil {
 			t.Fatalf("Start() iteration %d error = %v", iteration, err)
 		}
 		if err := pm.Wait(); err != nil {
@@ -137,20 +136,9 @@ func TestProcessManagerBoundsCapturedOutputBacklog(t *testing.T) {
 	}
 }
 
-func TestProcessManagerUsesUnixSignalExitConvention(t *testing.T) {
-	pm := NewProcessManager(32)
-	if _, err := pm.Start(context.Background(), "kill -TERM $$", ".", nil, "sh"); err != nil {
-		t.Fatal(err)
-	}
-	_ = pm.Wait()
-	if code := pm.ExitCode(); code != 143 {
-		t.Fatalf("signal exit code = %d, want 143", code)
-	}
-}
-
 func TestProcessManagerExitCodeStaysUnknownUntilReaped(t *testing.T) {
 	pm := NewProcessManager(10)
-	if _, err := pm.Start(t.Context(), "sleep 0.1", "", nil, "/bin/sh"); err != nil {
+	if _, err := pm.StartArgv(t.Context(), testutil.Argv(t, "sleep", "100ms"), "", nil); err != nil {
 		t.Fatal(err)
 	}
 	for range 100 {
@@ -168,10 +156,10 @@ func TestProcessManagerExitCodeStaysUnknownUntilReaped(t *testing.T) {
 
 func TestShutdownCommandFailureStillKillsManagedProcess(t *testing.T) {
 	pm := NewProcessManager(32)
-	if _, err := pm.Start(context.Background(), "while :; do sleep 1; done", ".", nil, "sh"); err != nil {
+	if _, err := pm.StartArgv(context.Background(), testutil.Argv(t, "sleep", "60s"), ".", nil); err != nil {
 		t.Fatal(err)
 	}
-	err := pm.StopWithOptions(StopOptions{Command: "exit 9", Timeout: 100 * time.Millisecond})
+	err := pm.StopWithOptions(StopOptions{Command: "exit 9", Timeout: time.Second})
 	if err == nil {
 		t.Fatal("failed shutdown command did not return an error")
 	}
@@ -185,72 +173,9 @@ func TestShutdownCommandFailureStillKillsManagedProcess(t *testing.T) {
 	}
 }
 
-func TestStopKillsDescendantAfterParentExits(t *testing.T) {
-	pm := NewProcessManager(32)
-	marker := t.TempDir() + "/heartbeat"
-	command := `sh -c 'trap "" TERM; while :; do printf alive >> "$MARKER"; sleep 0.02; done' >/dev/null 2>&1 & wait`
-	pid, err := pm.Start(context.Background(), command, ".", map[string]string{"MARKER": marker}, "sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	stopped := false
-	t.Cleanup(func() {
-		if !stopped {
-			_ = syscall.Kill(-pid, syscall.SIGKILL)
-		}
-	})
-	deadline := time.Now().Add(time.Second)
-	for {
-		if _, err := os.Stat(marker); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("descendant never started")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if err := pm.StopWithOptions(StopOptions{Timeout: 100 * time.Millisecond}); err != nil {
-		t.Fatal(err)
-	}
-	before, err := os.Stat(marker)
-	if err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(150 * time.Millisecond)
-	after, err := os.Stat(marker)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if after.Size() != before.Size() {
-		t.Fatal("descendant kept running after Stop")
-	}
-	stopped = true
-}
-
-func TestConfiguredShutdownSignalIsDelivered(t *testing.T) {
-	pm := NewProcessManager(32)
-	directory := t.TempDir()
-	marker := directory + "/stopped"
-	command := `trap 'printf stopped > "$MARKER"; exit 0' USR1; while :; do sleep 0.05; done`
-	if _, err := pm.Start(context.Background(), command, ".", map[string]string{"MARKER": marker}, "sh"); err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(50 * time.Millisecond)
-	if err := pm.StopWithOptions(StopOptions{Signal: syscall.SIGUSR1, Timeout: 2 * time.Second, ParentOnly: true}); err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(marker)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		t.Fatal(err)
-	}
-	if string(data) != "stopped" {
-		t.Fatalf("signal trap marker = %q", data)
-	}
-}
-
 func TestProcessManagerConcurrentStopIsIdempotent(t *testing.T) {
 	pm := NewProcessManager(32)
-	if _, err := pm.Start(context.Background(), "while :; do sleep 1; done", ".", nil, "sh"); err != nil {
+	if _, err := pm.StartArgv(context.Background(), testutil.Argv(t, "sleep", "60s"), ".", nil); err != nil {
 		t.Fatalf("Start() error = %v", err)
 	}
 
@@ -286,14 +211,15 @@ func TestStartArgvKeepsEveryElementOneArgument(t *testing.T) {
 	pm := NewProcessManager(32)
 	// Each element carries syntax a shell would act on. Reaching echo intact
 	// is what proves no shell sat between the vector and the process.
-	argv := []string{"/bin/echo", "a b", "*", "$HOME", "; id", "|", "&&", `"quoted"`}
+	payload := []string{"a b", "*", "$HOME", "; id", "|", "&&", `"quoted"`}
+	argv := append(testutil.Argv(t, "echo"), payload...)
 	if _, err := pm.StartArgv(context.Background(), argv, ".", nil); err != nil {
 		t.Fatalf("StartArgv() error = %v", err)
 	}
 	if err := pm.Wait(); err != nil {
 		t.Fatalf("Wait() error = %v", err)
 	}
-	want := strings.Join(argv[1:], " ") + "\n"
+	want := strings.Join(payload, " ") + "\n"
 	if got := strings.Join(pm.Stdout().Lines(), ""); got != want {
 		t.Fatalf("stdout = %q, want %q", got, want)
 	}

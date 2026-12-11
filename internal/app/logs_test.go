@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/kranz-org/kranz/internal/config"
+	"github.com/kranz-org/kranz/internal/testutil"
 )
 
 func logQueryTestLocal(t *testing.T) *Local {
@@ -15,11 +16,11 @@ func logQueryTestLocal(t *testing.T) *Local {
 	cfg := &config.Config{
 		Project: "Logs",
 		Services: map[string]config.Service{
-			"api":  {Tags: []string{"backend"}, Actions: map[string]config.Action{"migrate": {Command: "printf 'up\\ndone\\n'", Shell: "/bin/sh"}}, ActionOrder: []string{"migrate"}},
+			"api":  {Tags: []string{"backend"}, Actions: map[string]config.Action{"migrate": {Command: testutil.Script(t, "stdout", "up\ndone\n")}}, ActionOrder: []string{"migrate"}},
 			"docs": {Tags: []string{"frontend"}},
 		},
 		ServiceOrder:     []string{"api", "docs"},
-		ActionGroups:     map[string]config.ActionGroup{"analytics": {Actions: map[string]config.Action{"stats": {Command: "printf report", Shell: "/bin/sh"}}, ActionOrder: []string{"stats"}}},
+		ActionGroups:     map[string]config.ActionGroup{"analytics": {Actions: map[string]config.Action{"stats": {Command: testutil.Script(t, "echo", "report")}}, ActionOrder: []string{"stats"}}},
 		ActionGroupOrder: []string{"analytics"},
 	}
 	local := NewLocal(cfg, nil, Options{})

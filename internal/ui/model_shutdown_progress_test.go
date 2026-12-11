@@ -12,6 +12,7 @@ import (
 
 	"github.com/kranz-org/kranz/internal/app"
 	"github.com/kranz-org/kranz/internal/config"
+	"github.com/kranz-org/kranz/internal/testutil"
 )
 
 type shutdownControllerStub struct {
@@ -177,7 +178,7 @@ func TestShutdownProgressKeepsDashboardAndLogsLive(t *testing.T) {
 	model, _ := newShutdownProgressModel(t)
 	defer model.Shutdown()
 	model.width, model.height = 120, 32
-	model.cfg.UI.Logs = &config.LogCommandConfig{Command: `while IFS= read -r line; do printf '%s\n' "$line" | tr '[:lower:]' '[:upper:]'; done`}
+	model.cfg.UI.Logs = &config.LogCommandConfig{Command: testutil.Script(t, "filter", "upper")}
 	model.app.SetServiceStatusForTest("api", config.StatusStarting)
 	model.app.AppendLogForTest("api", "initial output")
 	model.app.SetServiceStatusForTest("api", config.StatusRunning)

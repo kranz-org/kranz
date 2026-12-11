@@ -2,6 +2,7 @@ package ui
 
 import (
 	"errors"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -372,16 +373,19 @@ func TestServiceDetailsRefreshesNamedProcesses(t *testing.T) {
 }
 
 func TestDisplayServiceDirectoryUsesProjectRelativePaths(t *testing.T) {
-	workingDirectory := "/projects/kranz"
+	root := t.TempDir()
+	workingDirectory := filepath.Join(root, "project")
+	child := filepath.Join("apps", "api")
+	external := filepath.Join(root, "shared", "api")
 	for _, test := range []struct {
 		name      string
 		directory string
 		want      string
 	}{
-		{name: "current", directory: "/projects/kranz", want: "."},
-		{name: "child", directory: "/projects/kranz/apps/api", want: "apps/api"},
-		{name: "external", directory: "/projects/shared/api", want: "/projects/shared/api"},
-		{name: "configured relative", directory: "apps/api", want: "apps/api"},
+		{name: "current", directory: workingDirectory, want: "."},
+		{name: "child", directory: filepath.Join(workingDirectory, child), want: child},
+		{name: "external", directory: external, want: external},
+		{name: "configured relative", directory: child, want: child},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if got := displayServiceDirectory(test.directory, workingDirectory); got != test.want {

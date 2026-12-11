@@ -12,25 +12,27 @@ import (
 	"time"
 
 	"github.com/kranz-org/kranz/internal/config"
+	"github.com/kranz-org/kranz/internal/testutil"
 )
 
 func parameterizedTestLocal(t *testing.T) (*Local, config.ActionID) {
 	t.Helper()
 	directory := t.TempDir()
+	argv, err := json.Marshal(testutil.Argv(t, "env", "TARGET"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	data := "project: Param\n" +
 		"action_groups:\n" +
 		"  g:\n" +
-		"    dir: " + directory + "\n" +
+		"    dir: " + testutil.YAMLScalar(directory) + "\n" +
 		"    actions:\n" +
 		"      seed:\n" +
 		"        params:\n" +
 		"          target:\n" +
 		"            type: text\n" +
 		"            required: true\n" +
-		"        run:\n" +
-		"          - /bin/sh\n" +
-		"          - -c\n" +
-		"          - 'printenv TARGET > result.txt'\n" +
+		"        run: " + strings.ReplaceAll(string(argv), "$", "$$") + "\n" +
 		"        env:\n" +
 		"          TARGET: \"{{target}}\"\n" +
 		"        confirm: true\n"
@@ -84,13 +86,8 @@ func TestParameterizedPlanBindsValuesAndRendersDefinition(t *testing.T) {
 	if result.ActionResult.Params["target"] != "phone" {
 		t.Fatalf("result params = %#v", result.ActionResult.Params)
 	}
-	directory := local.Config().ActionGroups["g"].Dir
-	content, err := os.ReadFile(filepath.Join(directory, "result.txt"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.TrimSpace(string(content)) != "phone" {
-		t.Fatalf("env projection result = %q", content)
+	if got := result.ActionResult.Stdout; !slices.Equal(got, []string{"phone\n"}) {
+		t.Fatalf("env projection result = %q", got)
 	}
 }
 
@@ -157,7 +154,7 @@ func operationTestLocal(t *testing.T) *Local {
 	confirm := true
 	cfg := &config.Config{Project: "Operations", ServiceOrder: []string{"db", "api"}, Services: map[string]config.Service{
 		"db":  {Command: "sleep 30", Shell: "/bin/sh", Tags: []string{"backend"}},
-		"api": {Command: "sleep 30", Shell: "/bin/sh", DependsOn: []string{"db"}, Actions: map[string]config.Action{"deploy": {Command: "true", Shell: "/bin/sh", Confirm: &confirm}}, ActionOrder: []string{"deploy"}},
+		"api": {Command: "sleep 30", Shell: "/bin/sh", DependsOn: []string{"db"}, Actions: map[string]config.Action{"deploy": {Command: "exit 0", Confirm: &confirm}}, ActionOrder: []string{"deploy"}},
 	}}
 	local := NewLocal(cfg, nil, Options{SessionID: "session-test"})
 	t.Cleanup(func() { _ = local.Shutdown() })
@@ -168,7 +165,7 @@ func reloadOperationTestLocal(t *testing.T) (*Local, PlanRequest, string) {
 	t.Helper()
 	directory := t.TempDir()
 	path := filepath.Join(directory, "kranz.yaml")
-	data := "project: Operations\nservices:\n  api:\n    command: \"true\"\n    actions:\n      deploy:\n        command: \"true\"\n        confirm: true\n"
+	data := "project: Operations\nservices:\n  api:\n    command: \"exit 0\"\n    actions:\n      deploy:\n        command: \"exit 0\"\n        confirm: true\n"
 	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +234,7 @@ func TestConfirmationTokenIsOneShotAndPlanBound(t *testing.T) {
 func TestReloadInvalidatesConfirmationToken(t *testing.T) {
 	local, request, path := reloadOperationTestLocal(t)
 	plan, _ := local.Plan(request)
-	updated := "project: Operations\nservices:\n  api:\n    command: \"true\"\n    actions:\n      deploy:\n        command: \"true\"\n        description: Updated\n        confirm: true\n"
+	updated := "project: Operations\nservices:\n  api:\n    command: \"exit 0\"\n    actions:\n      deploy:\n        command: \"exit 0\"\n        description: Updated\n        confirm: true\n"
 	if err := os.WriteFile(path, []byte(updated), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -411,23 +408,25 @@ func TestEmptyPlanHasNoWavesAndWaitReturnsACursor(t *testing.T) {
 }
 
 // hostileParamLocal builds an action whose single parameter lands in argv and
-// in the environment, next to a probe script that records exactly what it was
+// in the environment, next to a probe that records exactly what it was
 // given. Every marker a payload could create is checked afterwards, so the test
 // proves inertness instead of asserting a rendering.
 func hostileParamLocal(t *testing.T) (*Local, config.ActionID, string) {
 	t.Helper()
 	directory := t.TempDir()
-	probe := filepath.Join(directory, "probe.sh")
-	script := "#!/bin/sh\n" +
-		"printf '%s\\n' \"$@\" > argv.txt\n" +
-		"printf '%s' \"$PAYLOAD\" > env.txt\n"
-	if err := os.WriteFile(probe, []byte(script), 0o700); err != nil {
+	executable, err := os.Executable()
+	if err != nil {
 		t.Fatal(err)
 	}
+	argv, err := json.Marshal([]string{executable, "-test.run=^TestActionProbeProcess$", "--", "{{payload}}"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	control := testutil.YAMLScalar(testutil.Script(t, "write", "injected-control", ""))
 	data := "project: Hostile\n" +
 		"action_groups:\n" +
 		"  g:\n" +
-		"    dir: " + directory + "\n" +
+		"    dir: " + testutil.YAMLScalar(directory) + "\n" +
 		"    actions:\n" +
 		"      probe:\n" +
 		"        params:\n" +
@@ -435,11 +434,9 @@ func hostileParamLocal(t *testing.T) (*Local, config.ActionID, string) {
 		"            type: text\n" +
 		"            required: true\n" +
 		"            env: PAYLOAD\n" +
-		"        argv:\n" +
-		"          - " + probe + "\n" +
-		"          - \"{{payload}}\"\n" +
+		"        argv: " + strings.ReplaceAll(string(argv), "$", "$$") + "\n" +
 		"      control:\n" +
-		"        command: touch injected-control\n"
+		"        command: " + control + "\n"
 	path := filepath.Join(directory, "kranz.yaml")
 	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
 		t.Fatal(err)

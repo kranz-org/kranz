@@ -302,11 +302,6 @@ func launchBackground(options kranzcli.GlobalOptions, selectors []string, startA
 	if err != nil {
 		return nil, err
 	}
-	reader, writer, err := os.Pipe()
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = reader.Close() }()
 	args := []string{"-C", options.Directory}
 	for _, path := range options.ConfigPaths {
 		args = append(args, "-f", path)
@@ -330,21 +325,24 @@ func launchBackground(options kranzcli.GlobalOptions, selectors []string, startA
 		command.Env = os.Environ()
 	}
 	command.Env = append(command.Env, "KRANZ_INTERNAL_BACKGROUND=1")
-	command.ExtraFiles = []*os.File{writer}
-	command.SysProcAttr = backgroundProcessAttributes()
-	command.Stdout, command.Stderr = io.Discard, io.Discard
-	devNull, err := os.Open(os.DevNull)
+	reader, afterStart, err := prepareBackgroundReadiness(command)
 	if err != nil {
-		_ = writer.Close()
+		return nil, err
+	}
+	defer func() { _ = reader.Close() }()
+	command.SysProcAttr = backgroundProcessAttributes()
+	devNull, err := os.OpenFile(os.DevNull, os.O_RDWR, 0)
+	if err != nil {
+		afterStart()
 		return nil, err
 	}
 	defer func() { _ = devNull.Close() }()
-	command.Stdin = devNull
-	if err := command.Start(); err != nil {
-		_ = writer.Close()
+	command.Stdin, command.Stdout, command.Stderr = devNull, devNull, devNull
+	err = command.Start()
+	afterStart()
+	if err != nil {
 		return nil, err
 	}
-	_ = writer.Close()
 	readyResult := make(chan struct {
 		ready backgroundReady
 		err   error
@@ -357,6 +355,8 @@ func launchBackground(options kranzcli.GlobalOptions, selectors []string, startA
 			err   error
 		}{ready, decodeErr}
 	}()
+	stopWatching := watchBackgroundReadiness(command.Process, reader)
+	defer stopWatching()
 	select {
 	case result := <-readyResult:
 		if result.err != nil {
@@ -388,7 +388,7 @@ func launchBackground(options kranzcli.GlobalOptions, selectors []string, startA
 		_, err = fmt.Fprintf(stdout, "Started %s (%s), PID %d.\n", result.ready.Name, shortID(result.ready.ID), result.ready.PID)
 		return command, err
 	case <-time.After(60 * time.Second):
-		_ = command.Process.Signal(syscall.SIGTERM)
+		_ = terminateBackgroundChild(command.Process)
 		waitDone := make(chan error, 1)
 		go func() { waitDone <- command.Wait() }()
 		select {
@@ -402,11 +402,10 @@ func launchBackground(options kranzcli.GlobalOptions, selectors []string, startA
 }
 
 func runBackgroundChild(options kranzcli.GlobalOptions, selectors []string, startAll bool) error {
-	readyFile := os.NewFile(3, "kranz-readiness")
-	if readyFile == nil {
-		return errors.New("background readiness descriptor is missing")
+	readyFile, err := openBackgroundReadinessWriter()
+	if err != nil {
+		return err
 	}
-	syscall.CloseOnExec(3)
 	defer func() { _ = readyFile.Close() }()
 	sendReady := func(ready backgroundReady) error { return json.NewEncoder(readyFile).Encode(ready) }
 	signals := make(chan os.Signal, 2)

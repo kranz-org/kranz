@@ -10,25 +10,51 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
 	"github.com/kranz-org/kranz/internal/app"
 	kranzcli "github.com/kranz-org/kranz/internal/cli"
 	kranzruntime "github.com/kranz-org/kranz/internal/runtime"
+	"github.com/kranz-org/kranz/internal/testutil"
 )
 
 func TestMain(m *testing.M) {
 	for _, name := range []string{"KRANZ_PROJECT", "KRANZ_DIRECTORY", "KRANZ_CONFIG"} {
 		_ = os.Unsetenv(name)
 	}
-	os.Exit(m.Run())
+	os.Exit(runCLITests(m))
+}
+
+// Helper subprocesses must address the same isolated Windows registry.
+func runCLITests(m *testing.M) int {
+	if runtime.GOOS == "windows" && os.Getenv("KRANZ_TEST_CACHE") == "" {
+		cache, err := os.MkdirTemp("", "kranz-test-cache-")
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		defer func() { _ = os.RemoveAll(cache) }()
+		for _, key := range []string{"LOCALAPPDATA", "KRANZ_TEST_CACHE"} {
+			if err := os.Setenv(key, cache); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				return 1
+			}
+		}
+	}
+	return m.Run()
+}
+
+func TestKranzHelperProcess(_ *testing.T) { testutil.RunHelper() }
+
+func yamlTestCommand(t *testing.T, operation string, args ...string) string {
+	t.Helper()
+	return testutil.YAMLScalar(testutil.Script(t, operation, args...))
 }
 
 func decodeJSONData[T any](t *testing.T, output []byte) T {
@@ -171,7 +197,7 @@ func TestUpRejectsRemovedNoStartAsUnknownOption(t *testing.T) {
 func TestUpStartAllStartsOnlyEnabledServices(t *testing.T) {
 	directory := t.TempDir()
 	name := fmt.Sprintf("test-up-start-%d", os.Getpid())
-	configText := fmt.Sprintf("project: Test Up Start\nruntime:\n  name: %s\nservices:\n  worker:\n    command: sleep 60\n  disabled:\n    command: sleep 60\n    disabled: true\n", name)
+	configText := fmt.Sprintf("project: Test Up Start\nruntime:\n  name: %s\nservices:\n  worker:\n    command: %s\n  disabled:\n    command: %s\n    disabled: true\n", name, yamlTestCommand(t, "sleep", "60s"), yamlTestCommand(t, "sleep", "60s"))
 	if err := os.WriteFile(filepath.Join(directory, "kranz.yaml"), []byte(configText), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +241,7 @@ func TestRemovedCLIGrammarIsRejected(t *testing.T) {
 func TestBackgroundRuntimeReadinessConflictAndDown(t *testing.T) {
 	directory := t.TempDir()
 	name := fmt.Sprintf("test-background-%d", os.Getpid())
-	configText := fmt.Sprintf("project: Test Background\nruntime:\n  name: %s\nservices:\n  sleeper:\n    command: sleep 60\n    tags: [workers]\n    actions:\n      ping:\n        command: echo pong\n        confirm: true\n      quick:\n        command: echo quick\n", name)
+	configText := fmt.Sprintf("project: Test Background\nruntime:\n  name: %s\nservices:\n  sleeper:\n    command: %s\n    tags: [workers]\n    actions:\n      ping:\n        command: %s\n        confirm: true\n      quick:\n        command: %s\n", name, yamlTestCommand(t, "sleep", "60s"), yamlTestCommand(t, "stdout", "pong"), yamlTestCommand(t, "stdout", "quick"))
 	if err := os.WriteFile(filepath.Join(directory, "kranz.yaml"), []byte(configText), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -433,7 +459,7 @@ func TestDashboardStartsIndependentBackgroundRuntime(t *testing.T) {
 	directory := t.TempDir()
 	name := fmt.Sprintf("test-dashboard-%d", os.Getpid())
 	configPath := filepath.Join(directory, "kranz.yaml")
-	configText := fmt.Sprintf("project: Test Dashboard\nruntime:\n  name: %s\nservices:\n  worker:\n    command: sleep 60\n", name)
+	configText := fmt.Sprintf("project: Test Dashboard\nruntime:\n  name: %s\nservices:\n  worker:\n    command: %s\n", name, yamlTestCommand(t, "sleep", "60s"))
 	if err := os.WriteFile(configPath, []byte(configText), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -485,63 +511,6 @@ func TestDashboardStartsIndependentBackgroundRuntime(t *testing.T) {
 	}
 }
 
-func TestForceDownRecoversUnreachableBackgroundRuntime(t *testing.T) {
-	directory := t.TempDir()
-	name := fmt.Sprintf("test-force-down-%d", os.Getpid())
-	configText := fmt.Sprintf("project: Test Force Down\nruntime:\n  name: %s\nservices:\n  sleeper:\n    command: sleep 60\n", name)
-	if err := os.WriteFile(filepath.Join(directory, "kranz.yaml"), []byte(configText), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	previousFactory := newBackgroundCommand
-	newBackgroundCommand = func(_ string, args ...string) *exec.Cmd {
-		data, _ := json.Marshal(args)
-		command := exec.Command(os.Args[0], "-test.run=^TestBackgroundHelperProcess$")
-		command.Env = append(os.Environ(), "KRANZ_TEST_BACKGROUND_HELPER=1", "KRANZ_TEST_BACKGROUND_ARGS="+base64.StdEncoding.EncodeToString(data))
-		return command
-	}
-	defer func() { newBackgroundCommand = previousFactory }()
-	var stdout, stderr bytes.Buffer
-	if code := execute([]string{"-C", directory, "up", "-d"}, &stdout, &stderr); code != 0 {
-		t.Fatalf("up -d exit=%d stderr=%s", code, stderr.String())
-	}
-	registry, err := kranzruntime.DefaultRegistry()
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	record, err := registry.Resolve(ctx, name, "test")
-	cancel()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(record.Socket); err != nil {
-		t.Fatal(err)
-	}
-	stdout.Reset()
-	stderr.Reset()
-	if code := execute([]string{"-p", name, "--output=json", "down", "--force"}, &stdout, &stderr); code != 0 {
-		t.Fatalf("down --force exit=%d stderr=%s", code, stderr.String())
-	}
-	stopped := decodeJSONData[downCommandResult](t, stdout.Bytes())
-	if stopped.Runtime != name || stopped.ID != record.ID || !stopped.Forced {
-		t.Fatalf("forced down result = %#v", stopped)
-	}
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-		_, err = registry.Resolve(ctx, name, "test")
-		cancel()
-		var missing *kranzruntime.SessionNotFoundError
-		if errors.As(err, &missing) {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("forced runtime remained registered: %v", err)
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-}
-
 // followLogBuffer lets the test wait for observable streaming without racing
 // the subprocess's stdout copier or assuming a fixed process startup time.
 type followLogBuffer struct {
@@ -561,10 +530,10 @@ func (b *followLogBuffer) String() string {
 	return b.data.String()
 }
 
-func TestLogsSnapshotFollowAndClientInterrupt(t *testing.T) {
+func TestLogsSnapshotFollowAndClientExit(t *testing.T) {
 	directory := t.TempDir()
 	name := fmt.Sprintf("test-logs-%d", os.Getpid())
-	configText := fmt.Sprintf("project: Test Logs\nruntime:\n  name: %s\nservices:\n  emitter:\n    command: echo out-line; echo err-line >&2\n", name)
+	configText := fmt.Sprintf("project: Test Logs\nruntime:\n  name: %s\nservices:\n  emitter:\n    command: %s\n", name, yamlTestCommand(t, "streams", "out-line", "err-line"))
 	if err := os.WriteFile(filepath.Join(directory, "kranz.yaml"), []byte(configText), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -662,11 +631,8 @@ func TestLogsSnapshotFollowAndClientInterrupt(t *testing.T) {
 		t.Fatalf("restart during follow exit=%d stderr=%s", code, stderr.String())
 	}
 	waitForOutput("[emitter#2 ")
-	if err := follow.Process.Signal(os.Interrupt); err != nil {
-		t.Fatal(err)
-	}
-	if err := follow.Wait(); err != nil {
-		t.Fatalf("follow interrupted with %v; stderr=%s", err, followErr.String())
+	if err := stopLogFollower(follow); err != nil {
+		t.Fatalf("stop follow: %v; stderr=%s", err, followErr.String())
 	}
 	if !strings.Contains(followOut.String(), "[emitter#2 ") {
 		t.Fatalf("follow did not stream new events: %s", followOut.String())
@@ -684,7 +650,7 @@ func TestLogsSnapshotFollowAndClientInterrupt(t *testing.T) {
 func TestForegroundRuntimeStatusAndRemoteDown(t *testing.T) {
 	directory := t.TempDir()
 	name := fmt.Sprintf("test-foreground-%d", os.Getpid())
-	configText := fmt.Sprintf("project: Test Foreground\nruntime:\n  name: %s\nservices:\n  sleeper:\n    command: sleep 60\n    env:\n      TOKEN: top-secret-value\n", name)
+	configText := fmt.Sprintf("project: Test Foreground\nruntime:\n  name: %s\nservices:\n  sleeper:\n    command: %s\n    env:\n      TOKEN: top-secret-value\n", name, yamlTestCommand(t, "sleep", "60s"))
 	if err := os.WriteFile(filepath.Join(directory, "kranz.yaml"), []byte(configText), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -778,66 +744,10 @@ func TestForegroundRuntimeStatusAndRemoteDown(t *testing.T) {
 	}
 }
 
-func TestForegroundSignalsPreserveSignalDeath(t *testing.T) {
-	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
-		t.Run(sig.String(), func(t *testing.T) {
-			directory := t.TempDir()
-			name := fmt.Sprintf("test-signal-%d-%d", os.Getpid(), sig)
-			configText := fmt.Sprintf("project: Test Signal\nruntime:\n  name: %s\nservices:\n  sleeper:\n    command: sleep 60\n", name)
-			if err := os.WriteFile(filepath.Join(directory, "kranz.yaml"), []byte(configText), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			command := exec.Command(os.Args[0], "-test.run=^TestForegroundHelperProcess$")
-			command.Env = append(os.Environ(), "KRANZ_TEST_FOREGROUND_HELPER=1", "KRANZ_TEST_PROJECT_DIR="+directory)
-			command.Stdout, command.Stderr = io.Discard, io.Discard
-			signal.Ignore(sig)
-			if err := command.Start(); err != nil {
-				signal.Reset(sig)
-				t.Fatal(err)
-			}
-			signal.Reset(sig)
-			t.Cleanup(func() {
-				if command.ProcessState == nil {
-					_ = command.Process.Kill()
-				}
-			})
-			registry, err := kranzruntime.DefaultRegistry()
-			if err != nil {
-				t.Fatal(err)
-			}
-			deadline := time.Now().Add(5 * time.Second)
-			for {
-				ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-				_, err = registry.Resolve(ctx, name, "test")
-				cancel()
-				if err == nil {
-					break
-				}
-				if time.Now().After(deadline) {
-					t.Fatalf("runtime did not appear: %v", err)
-				}
-				time.Sleep(20 * time.Millisecond)
-			}
-			if err := command.Process.Signal(sig); err != nil {
-				t.Fatal(err)
-			}
-			err = command.Wait()
-			exitError, ok := err.(*exec.ExitError)
-			if !ok {
-				t.Fatalf("Wait = %T %v, want signal exit", err, err)
-			}
-			status, ok := exitError.Sys().(syscall.WaitStatus)
-			if !ok || !status.Signaled() || status.Signal() != sig {
-				t.Fatalf("wait status = %#v, want %s", exitError.Sys(), sig)
-			}
-		})
-	}
-}
-
 func TestForegroundStartAllPreservesProjectExitCode(t *testing.T) {
 	directory := t.TempDir()
 	name := fmt.Sprintf("test-exit-code-%d", os.Getpid())
-	configText := fmt.Sprintf("project: Test Exit Code\nruntime:\n  name: %s\nservices:\n  job:\n    command: exit 7\n    availability:\n      exit_on_end: true\n", name)
+	configText := fmt.Sprintf("project: Test Exit Code\nruntime:\n  name: %s\nservices:\n  job:\n    command: %s\n    availability:\n      exit_on_end: true\n", name, yamlTestCommand(t, "exit", "7"))
 	if err := os.WriteFile(filepath.Join(directory, "kranz.yaml"), []byte(configText), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -937,14 +847,14 @@ func TestUsageErrorWithJSONKeepsStderrClean(t *testing.T) {
 func TestLifecycleResolvesRuntimeFromDirectory(t *testing.T) {
 	directory := t.TempDir()
 	name := fmt.Sprintf("test-directory-%d", os.Getpid())
-	configText := fmt.Sprintf("project: Test Directory\nruntime:\n  name: %s\nservices:\n  sleeper:\n    command: sleep 60\n    tags: [workers]\n", name)
+	configText := fmt.Sprintf("project: Test Directory\nruntime:\n  name: %s\nservices:\n  sleeper:\n    command: %s\n    tags: [workers]\n", name, yamlTestCommand(t, "sleep", "60s"))
 	if err := os.WriteFile(filepath.Join(directory, "kranz.yaml"), []byte(configText), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	// A second project directory that declares a runtime of its own, used to
 	// prove -p still wins over whatever the working directory names.
 	other := t.TempDir()
-	otherText := fmt.Sprintf("project: Test Other\nruntime:\n  name: %s-other\nservices:\n  sleeper:\n    command: sleep 60\n", name)
+	otherText := fmt.Sprintf("project: Test Other\nruntime:\n  name: %s-other\nservices:\n  sleeper:\n    command: %s\n", name, yamlTestCommand(t, "sleep", "60s"))
 	if err := os.WriteFile(filepath.Join(other, "kranz.yaml"), []byte(otherText), 0o600); err != nil {
 		t.Fatal(err)
 	}

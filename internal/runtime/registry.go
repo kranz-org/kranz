@@ -8,13 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/kranz-org/kranz/internal/app"
@@ -76,42 +74,22 @@ type Registry struct {
 }
 
 func DefaultRegistry() (*Registry, error) {
-	return NewRegistry(filepath.Join(os.TempDir(), fmt.Sprintf("kranz-%d", os.Getuid())))
+	root, err := defaultRegistryRoot()
+	if err != nil {
+		return nil, err
+	}
+	return NewRegistry(root)
 }
 
 func NewRegistry(root string) (*Registry, error) {
 	if err := ensureOwnedDirectory(root); err != nil {
 		return nil, fmt.Errorf("create runtime registry: %w", err)
 	}
-	socketRoot := root
-	if len(filepath.Join(socketRoot, "s-0000000000000000.sock")) >= 104 {
-		socketRoot = filepath.Join("/tmp", fmt.Sprintf("kz-%d", os.Getuid()))
-		if err := ensureOwnedDirectory(socketRoot); err != nil {
-			return nil, fmt.Errorf("create runtime socket directory: %w", err)
-		}
+	socketRoot, err := registrySocketRoot(root)
+	if err != nil {
+		return nil, fmt.Errorf("create runtime socket directory: %w", err)
 	}
 	return &Registry{root: root, socketRoot: socketRoot}, nil
-}
-
-func ensureOwnedDirectory(path string) error {
-	if err := os.MkdirAll(path, 0o700); err != nil {
-		return err
-	}
-	info, err := os.Lstat(path)
-	if err != nil {
-		return err
-	}
-	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-		return fmt.Errorf("%s is not a real directory", path)
-	}
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || int(stat.Uid) != os.Getuid() {
-		return fmt.Errorf("%s is not owned by the current user", path)
-	}
-	if err := os.Chmod(path, 0o700); err != nil {
-		return err
-	}
-	return nil
 }
 
 type SessionConflictError struct{ Name string }
@@ -170,7 +148,7 @@ func (r *Registry) Acquire(name string) (*SessionHandle, error) {
 func (r *Registry) acquire(name string, afterOpen func()) (*SessionHandle, error) {
 	lockPath := r.lockPath(name)
 	for attempts := 0; attempts < 8; attempts++ {
-		file, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR|syscall.O_CLOEXEC, 0o600)
+		file, err := openLockFile(lockPath, true)
 		if err != nil {
 			return nil, fmt.Errorf("open runtime lock: %w", err)
 		}
@@ -178,39 +156,38 @@ func (r *Registry) acquire(name string, afterOpen func()) (*SessionHandle, error
 			afterOpen()
 			afterOpen = nil
 		}
-		if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-			if errors.Is(err, syscall.EWOULDBLOCK) {
-				matched, statErr := sameOpenFile(file, lockPath)
-				_ = file.Close()
-				if statErr == nil && matched {
-					// The name is genuinely taken, but the owner may be
-					// the stranded kind. Restore its descriptor so the
-					// advice this error carries — inspect it, stop it —
-					// can be followed instead of meeting an empty project.
-					r.repairLostDescriptors()
-					return nil, &SessionConflictError{Name: name}
-				}
-				continue
-			}
+		locked, err := tryLockFile(file)
+		if err != nil {
 			_ = file.Close()
 			return nil, fmt.Errorf("lock runtime %q: %w", name, err)
+		}
+		if !locked {
+			matched, statErr := sameOpenFile(file, lockPath)
+			_ = file.Close()
+			if statErr == nil && matched {
+				// Restore discovery if the owner is still running and its
+				// descriptor has gone missing.
+				r.repairLostDescriptors()
+				return nil, &SessionConflictError{Name: name}
+			}
+			continue
 		}
 		matched, err := sameOpenFile(file, lockPath)
 		if err == nil && matched {
 			live, socket := r.existingSessionLive(name)
 			if live {
-				_ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
+				_ = unlockFile(file)
 				_ = file.Close()
 				return nil, &SessionConflictError{Name: name}
 			}
 			if socket != "" {
-				_ = os.Remove(socket)
+				cleanupEndpoint(socket)
 			}
 			_ = os.Remove(r.metadataPath(name))
 			_ = os.Remove(r.ownershipPath(name))
 			return &SessionHandle{registry: r, lock: file}, nil
 		}
-		_ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
+		_ = unlockFile(file)
 		_ = file.Close()
 	}
 	return nil, fmt.Errorf("runtime lock %q kept changing", name)
@@ -254,7 +231,7 @@ func (r *Registry) repairLostDescriptors() {
 		if locked, err := r.isLocked(name); err != nil || !locked {
 			continue
 		}
-		conn, err := net.DialTimeout("unix", metadata.Socket, registryRepairDialTimeout)
+		conn, err := dialEndpointTimeout(metadata.Socket, registryRepairDialTimeout)
 		if err != nil {
 			continue
 		}
@@ -272,7 +249,7 @@ func (r *Registry) existingSessionLive(name string) (bool, string) {
 	if json.Unmarshal(data, &metadata) != nil || metadata.Socket == "" {
 		return false, ""
 	}
-	conn, err := net.DialTimeout("unix", metadata.Socket, 150*time.Millisecond)
+	conn, err := dialEndpointTimeout(metadata.Socket, 150*time.Millisecond)
 	if err != nil {
 		return false, metadata.Socket
 	}
@@ -307,8 +284,11 @@ func (h *SessionHandle) Prepare(project, version, mode, directory string) (Sessi
 		return SessionMetadata{}, fmt.Errorf("identify runtime process: %w", err)
 	}
 	hash := sha256.Sum256([]byte(h.registry.root + "\x00" + hex.EncodeToString(idBytes)))
-	socket := filepath.Join(h.registry.socketRoot, "s-"+hex.EncodeToString(hash[:8])+".sock")
-	_ = os.Remove(socket)
+	socket, err := sessionEndpoint(h.registry.socketRoot, hex.EncodeToString(hash[:8]))
+	if err != nil {
+		return SessionMetadata{}, fmt.Errorf("create session endpoint: %w", err)
+	}
+	cleanupEndpoint(socket)
 	h.meta = SessionMetadata{MetadataVersion: metadataVersion, ID: hex.EncodeToString(idBytes), Name: strings.TrimSuffix(filepath.Base(h.lock.Name()), ".lock"), Project: project, PID: os.Getpid(), ProcessStarted: started, ProcessFingerprint: fingerprint, KranzVersion: version, ProtocolMin: protocolVersion, ProtocolMax: protocolVersion, Socket: socket, Mode: mode, StartedAt: now, Directory: directory}
 	return h.meta, nil
 }
@@ -388,7 +368,7 @@ func (h *SessionHandle) Close() error {
 	}
 	h.closed = true
 	if h.meta.Socket != "" {
-		_ = os.Remove(h.meta.Socket)
+		cleanupEndpoint(h.meta.Socket)
 	}
 	if h.meta.Name != "" {
 		_ = os.Remove(h.registry.metadataPath(h.meta.Name))
@@ -397,7 +377,7 @@ func (h *SessionHandle) Close() error {
 	// Lock files outlive the sessions that used them, so a shutdown must
 	// leave no descriptor behind for recovery to find.
 	_ = h.lock.Truncate(0)
-	err := syscall.Flock(int(h.lock.Fd()), syscall.LOCK_UN)
+	err := unlockFile(h.lock)
 	return errors.Join(err, h.lock.Close())
 }
 
@@ -422,7 +402,7 @@ func atomicJSON(path string, value any) error {
 	if err != nil {
 		return err
 	}
-	return os.Rename(tmpName, path)
+	return replaceRegistryFile(tmpName, path)
 }
 
 // registryProbeSurface identifies the transient connection List/Resolve opens
@@ -471,25 +451,25 @@ func (r *Registry) list(ctx context.Context, clientVersion string, includeStale 
 			continue
 		}
 		probes.Add(1)
-		go func(path string, metadata SessionMetadata, locked bool) {
+		go func(metadata SessionMetadata, locked bool) {
 			defer probes.Done()
 			probeSlots <- struct{}{}
 			defer func() { <-probeSlots }()
-			record, keep := r.probeRecord(ctx, path, metadata, locked, clientVersion, includeStale)
+			record, keep := r.probeRecord(ctx, metadata, locked, clientVersion, includeStale)
 			if !keep {
 				return
 			}
 			recordsMu.Lock()
 			records = append(records, record)
 			recordsMu.Unlock()
-		}(path, metadata, locked)
+		}(metadata, locked)
 	}
 	probes.Wait()
 	sort.Slice(records, func(i, j int) bool { return records[i].Name < records[j].Name })
 	return records, nil
 }
 
-func (r *Registry) probeRecord(ctx context.Context, path string, metadata SessionMetadata, locked bool, clientVersion string, includeStale bool) (SessionRecord, bool) {
+func (r *Registry) probeRecord(ctx context.Context, metadata SessionMetadata, locked bool, clientVersion string, includeStale bool) (SessionRecord, bool) {
 	record := SessionRecord{SessionMetadata: metadata, State: SessionUnreachable}
 	client, dialErr := DialContextWithIdentity(ctx, metadata.Socket, clientVersion,
 		ClientIdentity{Surface: registryProbeSurface, Label: "Kranz runtime discovery"})
@@ -541,9 +521,7 @@ func (r *Registry) probeRecord(ctx context.Context, path string, metadata Sessio
 		}
 	}
 	if !locked && dialErr != nil && record.State == SessionUnreachable {
-		_ = os.Remove(metadata.Socket)
-		_ = os.Remove(path)
-		_ = os.Remove(r.ownershipPath(metadata.Name))
+		_ = r.cleanupGeneration(metadata)
 		if includeStale {
 			record.State = SessionStale
 			return record, true
@@ -632,19 +610,18 @@ func (r *Registry) ForceDown(ctx context.Context, record SessionRecord) error {
 		}
 	}
 	for _, process := range ownership.Processes {
-		if err := signalOwnedGroup(process, syscall.SIGTERM); err != nil && !processGone(err) {
+		if err := signalOwnedGroup(process, true); err != nil && !processGone(err) {
 			return err
 		}
 	}
-	if err := signalSupervisor(metadata, syscall.SIGTERM); err != nil && !processGone(err) {
+	if err := signalSupervisor(metadata, true); err != nil && !processGone(err) {
 		return err
 	}
 	if r.waitUnlocked(ctx, metadata.Name, 3*time.Second) {
-		return r.cleanupForced(metadata.Name)
+		return r.cleanupGeneration(metadata)
 	}
 
-	// Only identities that still match the immutable evidence may receive
-	// SIGKILL. An identity mismatch is a hard refusal, never a reason to widen
+	// Only identities that still match the immutable evidence may be forcibly stopped. An identity mismatch is a hard refusal, never a reason to widen
 	// or substitute the target set.
 	for _, process := range ownership.Processes {
 		if err := validateOwnedProcess(process, metadata.PID); err != nil {
@@ -653,21 +630,17 @@ func (r *Registry) ForceDown(ctx context.Context, record SessionRecord) error {
 			}
 			return err
 		}
-		if err := signalOwnedGroup(process, syscall.SIGKILL); err != nil && !processGone(err) {
+		if err := signalOwnedGroup(process, false); err != nil && !processGone(err) {
 			return err
 		}
 	}
-	if err := validateSupervisor(metadata); err != nil {
-		if !processGone(err) {
-			return err
-		}
-	} else if err := syscall.Kill(metadata.PID, syscall.SIGKILL); err != nil && !processGone(err) {
+	if err := signalSupervisor(metadata, false); err != nil && !processGone(err) {
 		return err
 	}
 	if !r.waitUnlocked(ctx, metadata.Name, 3*time.Second) {
 		return &ForceDownError{Reason: "runtime lock was not released after validated signals"}
 	}
-	return r.cleanupForced(metadata.Name)
+	return r.cleanupGeneration(metadata)
 }
 
 func (r *Registry) forceEvidence(record SessionRecord) (SessionMetadata, OwnershipSnapshot, error) {
@@ -740,30 +713,6 @@ func validateOwnedProcess(process OwnedProcess, supervisorPID int) error {
 	return &ForceDownError{Reason: fmt.Sprintf("service %q is outside the runtime process ancestry", process.Service)}
 }
 
-func signalOwnedGroup(process OwnedProcess, signal syscall.Signal) error {
-	// The full ancestry check is performed by the caller. Refresh the birth
-	// identity immediately before signalling to close the PID-reuse race.
-	pgid, fingerprint, err := processIdentity(process.PID)
-	if err != nil {
-		return err
-	}
-	if pgid != process.PGID || fingerprint != process.Fingerprint {
-		return &ForceDownError{Reason: fmt.Sprintf("service %q changed identity before signal", process.Service)}
-	}
-	return syscall.Kill(-process.PGID, signal)
-}
-
-func signalSupervisor(metadata SessionMetadata, signal syscall.Signal) error {
-	if err := validateSupervisor(metadata); err != nil {
-		return err
-	}
-	return syscall.Kill(metadata.PID, signal)
-}
-
-func processGone(err error) bool {
-	return errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ESRCH)
-}
-
 func (r *Registry) waitUnlocked(ctx context.Context, name string, timeout time.Duration) bool {
 	deadline := time.Now().Add(timeout)
 	for {
@@ -782,26 +731,67 @@ func (r *Registry) waitUnlocked(ctx context.Context, name string, timeout time.D
 	}
 }
 
-func (r *Registry) cleanupForced(name string) error {
-	handle, err := r.Acquire(name)
+// cleanupGeneration holds the stable lock while checking the descriptor and
+// deleting state. An older observation must never erase a newer registration.
+func (r *Registry) cleanupGeneration(expected SessionMetadata) error {
+	path := r.lockPath(expected.Name)
+	file, err := openLockFile(path, true)
 	if err != nil {
 		return err
 	}
-	return handle.Close()
+	defer func() { _ = file.Close() }()
+	locked, err := tryLockFile(file)
+	if err != nil {
+		return err
+	}
+	if !locked {
+		return &SessionConflictError{Name: expected.Name}
+	}
+	defer func() { _ = unlockFile(file) }()
+	matched, err := sameOpenFile(file, path)
+	if err != nil {
+		return err
+	}
+	if !matched {
+		return &ForceDownError{Reason: "session lock changed before cleanup"}
+	}
+	metadataPath := r.metadataPath(expected.Name)
+	data, err := os.ReadFile(metadataPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var current SessionMetadata
+	if json.Unmarshal(data, &current) != nil || current.Name != expected.Name || current.ID != expected.ID {
+		return &ForceDownError{Reason: "session generation changed before cleanup"}
+	}
+	cleanupEndpoint(current.Socket)
+	metadataErr := os.Remove(metadataPath)
+	ownershipErr := os.Remove(r.ownershipPath(expected.Name))
+	if errors.Is(ownershipErr, os.ErrNotExist) {
+		ownershipErr = nil
+	}
+	return errors.Join(metadataErr, ownershipErr, file.Truncate(0))
 }
 
 func (r *Registry) isLocked(name string) (bool, error) {
 	path := r.lockPath(name)
 	for attempts := 0; attempts < 8; attempts++ {
-		file, err := os.OpenFile(path, os.O_RDWR|syscall.O_CLOEXEC, 0)
+		file, err := openLockFile(path, false)
 		if errors.Is(err, os.ErrNotExist) {
 			return false, nil
 		}
 		if err != nil {
 			return false, err
 		}
-		err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-		if errors.Is(err, syscall.EWOULDBLOCK) {
+		locked, err := tryLockFile(file)
+		if err != nil {
+			_ = file.Close()
+			return false, err
+		}
+		if !locked {
 			matched, statErr := sameOpenFile(file, path)
 			_ = file.Close()
 			if statErr == nil && matched {
@@ -809,12 +799,8 @@ func (r *Registry) isLocked(name string) (bool, error) {
 			}
 			continue
 		}
-		if err != nil {
-			_ = file.Close()
-			return false, err
-		}
 		matched, statErr := sameOpenFile(file, path)
-		_ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
+		_ = unlockFile(file)
 		_ = file.Close()
 		if statErr == nil && matched {
 			return false, nil

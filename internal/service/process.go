@@ -9,10 +9,10 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/kranz-org/kranz/internal/processid"
+	"github.com/kranz-org/kranz/internal/shell"
 	"github.com/kranz-org/kranz/pkg/ringbuffer"
 )
 
@@ -22,6 +22,7 @@ type ProcessManager struct {
 	stopMu           sync.Mutex
 	outputMu         sync.Mutex
 	cmd              *exec.Cmd
+	platform         platformProcess
 	birthFingerprint string
 	stdout           *ringbuffer.RingBuffer
 	stderr           *ringbuffer.RingBuffer
@@ -47,7 +48,11 @@ type CapturedOutput struct {
 	Text       string
 }
 
-const maxPendingOutputBytes = 64 * 1024
+const (
+	maxPendingOutputBytes = 64 * 1024
+	signalKill            = 9
+	signalTerminate       = 15
+)
 
 type processOutputWriter struct {
 	process *ProcessManager
@@ -75,7 +80,7 @@ func (pm *ProcessManager) captureOutput(buffer *ringbuffer.RingBuffer, source, t
 	}
 	text = *pending + text
 	for end := strings.IndexByte(text, '\n'); end >= 0; end = strings.IndexByte(text, '\n') {
-		pm.recordOutputLocked(buffer, source, text[:end+1])
+		pm.recordOutputLocked(buffer, source, strings.TrimSuffix(text[:end], "\r")+"\n")
 		text = text[end+1:]
 	}
 	// A process can stream forever without a newline. Publish bounded fragments
@@ -154,7 +159,7 @@ func (pm *ProcessManager) DrainCapturedOutput() []CapturedOutput {
 type StopOptions struct {
 	Command    string
 	Timeout    time.Duration
-	Signal     syscall.Signal
+	Signal     int
 	ParentOnly bool
 	Dir        string
 	Env        map[string]string
@@ -175,8 +180,8 @@ func NewProcessManager(logBufSize int) *ProcessManager {
 }
 
 // Start launches a command in its own process group so shutdown can include all
-// descendants. An empty shell selects sh.
-func (pm *ProcessManager) Start(ctx context.Context, command, dir string, env map[string]string, shell string) (int, error) {
+// descendants. An empty shell selects the platform default.
+func (pm *ProcessManager) Start(ctx context.Context, command, dir string, env map[string]string, shellName string) (int, error) {
 	pm.stopMu.Lock()
 	defer pm.stopMu.Unlock()
 
@@ -187,10 +192,7 @@ func (pm *ProcessManager) Start(ctx context.Context, command, dir string, env ma
 		return 0, errors.New("process manager cannot be started more than once")
 	}
 
-	if shell == "" {
-		shell = "sh"
-	}
-	cmd := exec.CommandContext(ctx, shell, "-c", command)
+	cmd := shell.CommandContext(ctx, shellName, command)
 	cmd.Dir = dir
 	return pm.launch(cmd, env)
 }
@@ -220,8 +222,6 @@ func (pm *ProcessManager) StartArgv(ctx context.Context, argv []string, dir stri
 // launch applies the shared process-group, environment, capture, and reaping
 // setup to an already-built command.
 func (pm *ProcessManager) launch(cmd *exec.Cmd, env map[string]string) (int, error) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-
 	// Explicit service variables override the inherited host environment.
 	cmd.Env = os.Environ()
 	for k, v := range env {
@@ -233,7 +233,8 @@ func (pm *ProcessManager) launch(cmd *exec.Cmd, env map[string]string) (int, err
 	cmd.Stdout = processOutputWriter{process: pm, buffer: pm.stdout, source: "stdout"}
 	cmd.Stderr = processOutputWriter{process: pm, buffer: pm.stderr, source: "stderr"}
 
-	if err := cmd.Start(); err != nil {
+	platform, err := startPlatformProcess(cmd)
+	if err != nil {
 		return 0, fmt.Errorf("start process: %w", err)
 	}
 
@@ -241,6 +242,7 @@ func (pm *ProcessManager) launch(cmd *exec.Cmd, env map[string]string) (int, err
 	waitDone := make(chan struct{})
 	pm.mu.Lock()
 	pm.cmd = cmd
+	pm.platform = platform
 	pm.birthFingerprint = fingerprint
 	pm.waitDone = waitDone
 	pm.waitErr = nil
@@ -262,6 +264,7 @@ func (pm *ProcessManager) reap(cmd *exec.Cmd, done chan struct{}) {
 	}
 	close(done)
 	pm.mu.Unlock()
+	pm.releasePlatformAfterExit()
 }
 
 // Stop applies the configured graceful shutdown policy to the whole process group.
@@ -286,7 +289,7 @@ func (pm *ProcessManager) StopWithOptions(options StopOptions) error {
 	pid := cmd.Process.Pid
 	// The command parent can exit before its descendants, especially when they
 	// redirect their output. Keep the group addressable until it is gone.
-	if channelClosed(done) && (options.ParentOnly || !processGroupAlive(pid)) {
+	if channelClosed(done) && (options.ParentOnly || !pm.processGroupAlive(pid)) {
 		return nil
 	}
 	timeout := options.Timeout
@@ -296,60 +299,51 @@ func (pm *ProcessManager) StopWithOptions(options StopOptions) error {
 	if options.Command != "" {
 		commandErr := runShutdownCommand(options, timeout)
 		if commandErr != nil {
-			return errors.Join(commandErr, killProcess(pid, done))
+			return errors.Join(commandErr, pm.killProcess(pid, done))
 		}
-		if waitForProcessExit(pid, done, timeout, options.ParentOnly) {
+		if pm.waitForProcessExit(pid, done, timeout, options.ParentOnly) {
 			return nil
 		}
-		return killProcess(pid, done)
+		return pm.killProcess(pid, done)
 	}
 
 	signal := options.Signal
 	if signal == 0 {
-		signal = syscall.SIGTERM
+		signal = signalTerminate
 	}
-	targetPID := -pid
-	if options.ParentOnly {
-		targetPID = pid
-	}
-	if err := syscall.Kill(targetPID, signal); err != nil {
-		if !errors.Is(err, syscall.ESRCH) {
-			return fmt.Errorf("send signal %d to PID %d: %w", signal, targetPID, err)
-		}
+	delivered, err := pm.signalProcess(pid, signal, options.ParentOnly)
+	if err != nil {
+		return err
 	}
 
-	if waitForProcessExit(pid, done, timeout, options.ParentOnly) {
+	if delivered && pm.waitForProcessExit(pid, done, timeout, options.ParentOnly) {
 		return nil
 	}
-	return killProcess(pid, done)
+	return pm.killProcess(pid, done)
 }
 
 func runShutdownCommand(options StopOptions, timeout time.Duration) error {
-	shell := options.Shell
-	if shell == "" {
-		shell = "sh"
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, shell, "-c", options.Command)
+	cmd := shell.CommandContext(ctx, options.Shell, options.Command)
 	cmd.Dir = options.Dir
 	cmd.Env = os.Environ()
 	for key, value := range options.Env {
 		cmd.Env = append(cmd.Env, fmt.Sprintf("%s=%s", key, value))
 	}
-	if err := cmd.Run(); err != nil {
+	if err := runPlatformShutdownCommand(cmd); err != nil {
 		return fmt.Errorf("shutdown command: %w", err)
 	}
 	return nil
 }
 
-func waitForProcessExit(pid int, done <-chan struct{}, timeout time.Duration, parentOnly bool) bool {
+func (pm *ProcessManager) waitForProcessExit(pid int, done <-chan struct{}, timeout time.Duration, parentOnly bool) bool {
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		if channelClosed(done) && (parentOnly || !processGroupAlive(pid)) {
+		if channelClosed(done) && (parentOnly || !pm.processGroupAlive(pid)) {
 			return true
 		}
 		select {
@@ -358,24 +352,6 @@ func waitForProcessExit(pid int, done <-chan struct{}, timeout time.Duration, pa
 			return false
 		}
 	}
-}
-
-func processGroupAlive(pid int) bool {
-	return !errors.Is(syscall.Kill(-pid, 0), syscall.ESRCH)
-}
-
-func killProcess(pid int, done <-chan struct{}) error {
-	targetPID := -pid
-	if !processGroupAlive(pid) {
-		return nil
-	}
-	if err := syscall.Kill(targetPID, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
-		return fmt.Errorf("send SIGKILL to PID %d: %w", targetPID, err)
-	}
-	if !channelClosed(done) {
-		<-done
-	}
-	return nil
 }
 
 // Stdout returns the bounded standard-output buffer.
@@ -441,10 +417,7 @@ func (pm *ProcessManager) ExitCode() int {
 	if pm.cmd == nil || pm.waitDone == nil || !channelClosed(pm.waitDone) || pm.cmd.ProcessState == nil {
 		return -1
 	}
-	if status, ok := pm.cmd.ProcessState.Sys().(syscall.WaitStatus); ok && status.Signaled() {
-		return 128 + int(status.Signal())
-	}
-	return pm.cmd.ProcessState.ExitCode()
+	return platformExitCode(pm.cmd.ProcessState)
 }
 
 func channelClosed(ch <-chan struct{}) bool {

@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/signal"
 	"sync"
-	"syscall"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -82,7 +81,7 @@ func runAttachedTUI(client *kranzruntime.Client, cfg *config.Config, record kran
 	}()
 	program := tea.NewProgram(model, append(dashboardProgramOptions(), tea.WithOutput(terminalOutput))...)
 	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	signal.Notify(signals, attachTerminationSignals()...)
 	defer signal.Stop(signals)
 	done := make(chan struct{})
 	defer close(done)

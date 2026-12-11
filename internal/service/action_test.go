@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/kranz-org/kranz/internal/config"
+
+	"github.com/kranz-org/kranz/internal/testutil"
 )
 
 func TestActionRunnerCapturesSuccessfulResultAndEnvironment(t *testing.T) {
@@ -15,9 +17,8 @@ func TestActionRunnerCapturesSuccessfulResultAndEnvironment(t *testing.T) {
 	id := serviceActionID("app", "inspect")
 	runner := newTestActionRunner(directory, map[string]config.Action{
 		"inspect": {
-			Command: `printf 'value=%s\n' "$ACTION_VALUE"; printf 'problem\n' >&2`,
+			Command: testutil.Script(t, "env-streams", "value=", "ACTION_VALUE", "problem\n"),
 			Dir:     directory,
-			Shell:   "/bin/sh",
 			Env:     map[string]string{"ACTION_VALUE": "inherited"},
 		},
 	})
@@ -49,7 +50,7 @@ func TestActionRunnerCapturesSuccessfulResultAndEnvironment(t *testing.T) {
 
 func TestActionResultRunIdentityAndBoundedHistory(t *testing.T) {
 	id := serviceActionID("app", "inspect")
-	runner := newTestActionRunner(t.TempDir(), map[string]config.Action{"inspect": {Command: "printf ok", Shell: "/bin/sh"}})
+	runner := newTestActionRunner(t.TempDir(), map[string]config.Action{"inspect": {Command: testutil.Script(t, "stdout", "ok")}})
 	runner.historySize = 2
 	for want := uint32(1); want <= 3; want++ {
 		result, err := runner.Run(context.Background(), id)
@@ -89,7 +90,7 @@ func TestActionResultRunIdentityAndBoundedHistory(t *testing.T) {
 func TestActionRunnerExposesOutputWhileRunning(t *testing.T) {
 	id := serviceActionID("app", "stream")
 	runner := newTestActionRunner(t.TempDir(), map[string]config.Action{
-		"stream": {Command: "printf 'first\\n'; sleep 10", Shell: "/bin/sh"},
+		"stream": {Command: testutil.Script(t, "stdout-sleep", "first\n", "10s")},
 	})
 	done := make(chan struct{})
 	go func() {
@@ -119,7 +120,7 @@ func TestActionRunnerExposesOutputWhileRunning(t *testing.T) {
 func TestActionRunnerReportsFailureAndExitCode(t *testing.T) {
 	id := serviceActionID("app", "fail")
 	runner := newTestActionRunner(t.TempDir(), map[string]config.Action{
-		"fail": {Command: "printf 'broken\\n' >&2; exit 7", Shell: "/bin/sh"},
+		"fail": {Command: testutil.Script(t, "streams", "", "broken\n", "7")},
 	})
 	result, err := runner.Run(context.Background(), id)
 	var exitErr *ActionExitError
@@ -134,7 +135,7 @@ func TestActionRunnerReportsFailureAndExitCode(t *testing.T) {
 func TestActionRunnerTimesOutAndCancelsProcessGroup(t *testing.T) {
 	id := serviceActionID("app", "slow")
 	runner := newTestActionRunner(t.TempDir(), map[string]config.Action{
-		"slow": {Command: "sleep 10", Shell: "/bin/sh", Timeout: 50 * time.Millisecond},
+		"slow": {Command: testutil.Script(t, "sleep", "10s"), Timeout: 50 * time.Millisecond},
 	})
 	started := time.Now()
 	result, err := runner.Run(context.Background(), id)
@@ -154,11 +155,11 @@ func TestActionRunnerSerializesOwnerAndAllowsIndependentOwners(t *testing.T) {
 	cfg := &config.Config{
 		Project: "Actions",
 		Services: map[string]config.Service{"app": {Command: "run", Actions: map[string]config.Action{
-			"slow":   {Command: "sleep 10", Dir: directory, Shell: "/bin/sh"},
-			"second": {Command: "exit 0", Dir: directory, Shell: "/bin/sh"},
+			"slow":   {Command: testutil.Script(t, "sleep", "10s"), Dir: directory},
+			"second": {Command: "exit 0", Dir: directory},
 		}}},
 		ActionGroups: map[string]config.ActionGroup{"tools": {Actions: map[string]config.Action{
-			"quick": {Command: "printf 'quick\\n'", Dir: directory, Shell: "/bin/sh"},
+			"quick": {Command: testutil.Script(t, "echo", "quick"), Dir: directory},
 		}}},
 	}
 	runner := NewActionRunner(cfg, 20)
@@ -194,7 +195,7 @@ func TestActionRunnerSerializesOwnerAndAllowsIndependentOwners(t *testing.T) {
 func TestActionRunnerRejectsInteractiveAndUnknownActions(t *testing.T) {
 	interactive := true
 	runner := newTestActionRunner(t.TempDir(), map[string]config.Action{
-		"console": {Command: "sh", Shell: "/bin/sh", Interactive: &interactive},
+		"console": {Command: "sh", Interactive: &interactive},
 	})
 	if _, err := runner.Run(context.Background(), serviceActionID("app", "console")); !errors.Is(err, ErrInteractiveAction) {
 		t.Fatalf("interactive action error = %v", err)
@@ -207,7 +208,7 @@ func TestActionRunnerRejectsInteractiveAndUnknownActions(t *testing.T) {
 func TestActionRunnerApplyConfigPreservesOrResetsResults(t *testing.T) {
 	directory := t.TempDir()
 	id := serviceActionID("app", "version")
-	action := config.Action{Command: "printf 'v1\\n'", Dir: directory, Shell: "/bin/sh"}
+	action := config.Action{Command: testutil.Script(t, "echo", "v1"), Dir: directory}
 	runner := newTestActionRunner(directory, map[string]config.Action{"version": action})
 	if _, err := runner.Run(context.Background(), id); err != nil {
 		t.Fatal(err)
@@ -219,7 +220,7 @@ func TestActionRunnerApplyConfigPreservesOrResetsResults(t *testing.T) {
 		t.Fatalf("unchanged action state = %#v", state)
 	}
 	changed := action
-	changed.Command = "printf 'v2\\n'"
+	changed.Command = testutil.Script(t, "echo", "v2")
 	runner.ApplyConfig(newActionConfig(map[string]config.Action{"version": changed}))
 	state, _ = runner.State(id)
 	if state.Status != ActionReady {
@@ -230,7 +231,7 @@ func TestActionRunnerApplyConfigPreservesOrResetsResults(t *testing.T) {
 func TestActionRunnerShutdownCancelsRunsAndRejectsNewOnes(t *testing.T) {
 	id := serviceActionID("app", "slow")
 	runner := newTestActionRunner(t.TempDir(), map[string]config.Action{
-		"slow": {Command: "sleep 10", Shell: "/bin/sh"},
+		"slow": {Command: testutil.Script(t, "sleep", "10s")},
 	})
 	done := make(chan error, 1)
 	go func() {
@@ -251,8 +252,8 @@ func TestManagerReloadUpdatesActionRunnerWithoutRestartingService(t *testing.T) 
 	directory := t.TempDir()
 	id := serviceActionID("app", "version")
 	manager := NewManager(&config.Config{Project: "Actions", Services: map[string]config.Service{
-		"app": {Command: "sleep 10", Actions: map[string]config.Action{
-			"version": {Command: "printf 'v1\\n'", Dir: directory, Shell: "/bin/sh"},
+		"app": {Command: testutil.Script(t, "sleep", "10s"), Actions: map[string]config.Action{
+			"version": {Command: testutil.Script(t, "echo", "v1"), Dir: directory},
 		}},
 	}})
 	defer manager.Shutdown()
@@ -269,8 +270,8 @@ func TestManagerReloadUpdatesActionRunnerWithoutRestartingService(t *testing.T) 
 		t.Fatalf("first action = %#v, %v", result, err)
 	}
 	if _, err := manager.ApplyConfig(&config.Config{Project: "Actions", Services: map[string]config.Service{
-		"app": {Command: "sleep 10", Actions: map[string]config.Action{
-			"version": {Command: "printf 'v2\\n'", Dir: directory, Shell: "/bin/sh"},
+		"app": {Command: testutil.Script(t, "sleep", "10s"), Actions: map[string]config.Action{
+			"version": {Command: testutil.Script(t, "echo", "v2"), Dir: directory},
 		}},
 	}}); err != nil {
 		t.Fatal(err)
@@ -293,9 +294,6 @@ func newTestActionRunner(directory string, actions map[string]config.Action) *Ac
 	for name, action := range actions {
 		if action.Dir == "" {
 			action.Dir = directory
-		}
-		if action.Shell == "" {
-			action.Shell = "/bin/sh"
 		}
 		actions[name] = action
 	}
@@ -333,7 +331,7 @@ func TestActionRunnerRetainsNumberedRunsInItsLogStream(t *testing.T) {
 	directory := t.TempDir()
 	id := serviceActionID("app", "report")
 	runner := newTestActionRunner(directory, map[string]config.Action{
-		"report": {Command: `printf 'counted\n'; printf 'noticed\n' >&2`, Dir: directory, Shell: "/bin/sh"},
+		"report": {Command: testutil.Script(t, "streams", "counted\n", "noticed\n"), Dir: directory},
 	})
 
 	for range 2 {
@@ -401,7 +399,7 @@ func TestActionRunnerKeepsNoStreamForLifecycleActions(t *testing.T) {
 	directory := t.TempDir()
 	runner := newTestActionRunner(directory, nil)
 	id := config.ActionID{OwnerKind: config.ActionOwnerLifecycle, Owner: "app", Name: "prestart"}
-	action := config.Action{Command: `printf 'hooked\n'`, Dir: directory, Shell: "/bin/sh"}
+	action := config.Action{Command: testutil.Script(t, "echo", "hooked"), Dir: directory}
 	if _, err := runner.RunDefinition(context.Background(), id, action); err != nil {
 		t.Fatal(err)
 	}
