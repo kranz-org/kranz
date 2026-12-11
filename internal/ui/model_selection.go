@@ -118,7 +118,7 @@ func (m *Model) toggleAllSelection() {
 	}
 }
 
-func (m *Model) toggleFocusedServiceWithDependencies() {
+func (m *Model) selectFocusedServiceGraph(closure func([]string) map[string]bool, toggle bool) {
 	svc := m.FocusedService()
 	if m.listMode == listTags {
 		svc = m.focusedTagService()
@@ -126,33 +126,34 @@ func (m *Model) toggleFocusedServiceWithDependencies() {
 	if svc == nil {
 		return
 	}
-	targets := m.dependencyClosure([]string{svc.Name})
+	targets := closure([]string{svc.Name})
 	m.selectedTags = nil
-	if maps.Equal(m.selected, targets) {
+	if toggle && maps.Equal(m.selected, targets) {
 		clear(m.selected)
 		return
 	}
 	m.selected = targets
 }
 
-func (m *Model) expandSelectionWithDependencies() {
-	// The dashboard uses focus as a fallback for lifecycle commands, but
-	// expanding a selection requires explicitly marked roots.
-	if len(m.selected) == 0 && len(m.selectedTags) == 0 {
-		return
+func (m *Model) expandSelectionGraph(closure func([]string) map[string]bool) {
+	var roots []string
+	if len(m.selected) > 0 || len(m.selectedTags) > 0 {
+		roots = m.selectedTargetNames()
 	}
-	roots := m.selectedTargetNames()
+	if svc := m.serviceInDetails(); svc != nil {
+		roots = append(roots, svc.Name)
+	}
 	if len(roots) == 0 {
 		return
 	}
-	targets := m.dependencyClosure(roots)
+	targets := closure(roots)
 	selected := make(map[string]bool, len(targets))
 	for _, svc := range m.allServices {
 		if targets[svc.Name] {
 			selected[svc.Name] = true
 		}
 	}
-	// Store individual marks so dependencies outside selected tags are
+	// Store individual marks so services outside selected tags are
 	// included in the same batch as services marked with Space.
 	m.selectedTags = nil
 	m.selected = selected

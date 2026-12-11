@@ -492,7 +492,11 @@ func (m *Model) contextMessage() string {
 		return fmt.Sprintf("[Shift+3] unpin %s · [/] regex %s · %s ", runTargetLabel(target), mode, searchTarget)
 	}
 	if svc := m.FocusedService(); svc != nil {
-		return fmt.Sprintf("[/] regex %s · %s ", mode, svc.Name)
+		message := fmt.Sprintf("[/] regex %s · %s ", mode, svc.Name)
+		if m.panelFocus == panelServices && m.focusedAction == nil && m.focusedActionGroup == "" {
+			return message + "· [Shift+A/D] Select related · [Shift+Q/E] Add related "
+		}
+		return message
 	}
 	return "[?] help "
 }

@@ -58,6 +58,8 @@ func TestResourceDetailCyclesHistoryWithoutChangingRefresh(t *testing.T) {
 		return result
 	}
 	checkQuery(m.handleResourceKeys(keyMessage("enter")), time.Minute)
+	checkQuery(m.handleResourceKeys(keyMessage("W")), time.Hour)
+	checkQuery(m.handleResourceKeys(keyMessage("w")), time.Minute)
 	checkQuery(clickRenderedText(t, m, "[w] Window"), 2*time.Minute)
 	for _, window := range []time.Duration{5 * time.Minute, 10 * time.Minute, time.Hour, time.Minute} {
 		checkQuery(m.handleResourceKeys(keyMessage("w")), window)
@@ -608,5 +610,21 @@ func TestResourceEscapeClosesFromEveryLevel(t *testing.T) {
 				t.Fatal("Esc should close Resources and cancel pending reads")
 			}
 		})
+	}
+}
+
+func TestShiftRSelectsPreviousResourceRefreshWithoutRestarting(t *testing.T) {
+	m := newTestModel()
+	m.mode = ModeResources
+	t.Cleanup(m.closeResources)
+	m.resources.refresh = 0
+	_, cmd := m.handleKeyMsg(keyMessage("R"))
+	if cmd == nil || resourceIntervals[m.resources.refresh] != 10*time.Second || len(m.operations) != 0 {
+		t.Fatal("Shift+R should wrap to the previous interval inside Resources")
+	}
+	m.resources.paused = true
+	_, cmd = m.handleKeyMsg(keyMessage("R"))
+	if cmd != nil || resourceIntervals[m.resources.refresh] != 10*time.Second {
+		t.Fatal("Shift+R should leave a paused view unchanged")
 	}
 }

@@ -4,6 +4,17 @@ All notable changes to Kranz are documented here. The project follows [Semantic 
 
 ## [Unreleased]
 
+### Changed
+
+- Add dependencies with `Shift+Q` (previously `Shift+E`) and dependents with
+  `Shift+E`. Both use the focused service and any marked services as starting
+  points. `Shift+D` selects the focused service and its dependents.
+
+### Added
+
+- In Resources, `Shift+W` selects the previous chart window and `Shift+R`
+  selects the previous refresh interval.
+
 ## [0.21.1] - 2026-12-09
 
 ### Fixed
