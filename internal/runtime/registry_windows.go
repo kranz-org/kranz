@@ -201,7 +201,10 @@ func signalSupervisor(metadata SessionMetadata, graceful bool) error {
 		_ = windows.GenerateConsoleCtrlEvent(windows.CTRL_BREAK_EVENT, uint32(metadata.PID))
 		return nil
 	}
-	return winproc.Terminate(handle)
+	if err := winproc.Terminate(handle); err != nil {
+		return fmt.Errorf("terminate runtime process %d: %w", metadata.PID, err)
+	}
+	return nil
 }
 
 func openSignalTarget(pid int) (windows.Handle, error) {
