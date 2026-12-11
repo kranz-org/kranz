@@ -7,53 +7,57 @@ import (
 
 // KeyMap defines every keyboard shortcut used by the application.
 type KeyMap struct {
-	LogTool       key.Binding
-	Up            key.Binding
-	Down          key.Binding
-	Left          key.Binding
-	Right         key.Binding
-	Open          key.Binding
-	Select        key.Binding
-	Toggle        key.Binding
-	ForceStart    key.Binding
-	FocusList     key.Binding
-	FocusDetails  key.Binding
-	FocusLogs     key.Binding
-	NextPanel     key.Binding
-	PreviousPanel key.Binding
-	PinLogs       key.Binding
-	Reload        key.Binding
-	Shell         key.Binding
-	Quit          key.Binding
-	StartAll      key.Binding
-	SelectDeps    key.Binding
-	ExpandDeps    key.Binding
-	StopAll       key.Binding
-	Restart       key.Binding
-	ForceRestart  key.Binding
-	RestartAll    key.Binding
-	Tags          key.Binding
-	ResetTags     key.Binding
-	Health        key.Binding
-	Notifs        key.Binding
-	Search        key.Binding
-	WrapLogs      key.Binding
-	LogTime       key.Binding
-	Freeze        key.Binding
-	Clear         key.Binding
-	Disable       key.Binding
-	Help          key.Binding
-	ConfigMap     key.Binding
-	Dependencies  key.Binding
-	Resources     key.Binding
-	ServiceUsage  key.Binding
-	ClearSearch   key.Binding
-	Kill          key.Binding
-	Skip          key.Binding
-	Cancel        key.Binding
-	Yes           key.Binding
-	No            key.Binding
-	Runtimes      key.Binding
+	LogTool                 key.Binding
+	Up                      key.Binding
+	Down                    key.Binding
+	Left                    key.Binding
+	Right                   key.Binding
+	Open                    key.Binding
+	Select                  key.Binding
+	Toggle                  key.Binding
+	ForceStart              key.Binding
+	FocusList               key.Binding
+	FocusDetails            key.Binding
+	FocusLogs               key.Binding
+	NextPanel               key.Binding
+	PreviousPanel           key.Binding
+	PinLogs                 key.Binding
+	Reload                  key.Binding
+	Shell                   key.Binding
+	Quit                    key.Binding
+	StartAll                key.Binding
+	SelectDeps              key.Binding
+	SelectDependents        key.Binding
+	ExpandDeps              key.Binding
+	ExpandDependents        key.Binding
+	ResourceWindowPrevious  key.Binding
+	ResourceRefreshPrevious key.Binding
+	StopAll                 key.Binding
+	Restart                 key.Binding
+	ForceRestart            key.Binding
+	RestartAll              key.Binding
+	Tags                    key.Binding
+	ResetTags               key.Binding
+	Health                  key.Binding
+	Notifs                  key.Binding
+	Search                  key.Binding
+	WrapLogs                key.Binding
+	LogTime                 key.Binding
+	Freeze                  key.Binding
+	Clear                   key.Binding
+	Disable                 key.Binding
+	Help                    key.Binding
+	ConfigMap               key.Binding
+	Dependencies            key.Binding
+	Resources               key.Binding
+	ServiceUsage            key.Binding
+	ClearSearch             key.Binding
+	Kill                    key.Binding
+	Skip                    key.Binding
+	Cancel                  key.Binding
+	Yes                     key.Binding
+	No                      key.Binding
+	Runtimes                key.Binding
 }
 
 // DefaultKeyMap returns Kranz's standard keyboard bindings.
@@ -136,10 +140,20 @@ func DefaultKeyMap() KeyMap {
 			key.WithKeys("A", "shift+a"),
 			key.WithHelp("Shift+A", "toggle service and dependencies"),
 		),
-		ExpandDeps: key.NewBinding(
-			key.WithKeys("E", "shift+e"),
-			key.WithHelp("Shift+E", "add dependencies to selection"),
+		SelectDependents: key.NewBinding(
+			key.WithKeys("D", "shift+d"),
+			key.WithHelp("Shift+D", "select service and dependents"),
 		),
+		ExpandDeps: key.NewBinding(
+			key.WithKeys("Q", "shift+q"),
+			key.WithHelp("Shift+Q", "add dependencies to selection"),
+		),
+		ExpandDependents: key.NewBinding(
+			key.WithKeys("E", "shift+e"),
+			key.WithHelp("Shift+E", "add dependents to selection"),
+		),
+		ResourceWindowPrevious:  key.NewBinding(key.WithKeys("W", "shift+w")),
+		ResourceRefreshPrevious: key.NewBinding(key.WithKeys("R", "shift+r")),
 		StopAll: key.NewBinding(
 			key.WithKeys("ctrl+a"),
 			key.WithHelp("Ctrl+A", "stop all"),

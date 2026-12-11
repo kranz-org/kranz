@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -12,11 +13,13 @@ import (
 
 	"github.com/kranz-org/kranz/internal/config"
 	"github.com/kranz-org/kranz/internal/health"
+
+	"github.com/kranz-org/kranz/internal/testutil"
 )
 
 func TestManagerServiceRetainsMoreThanOneThousandLogLines(t *testing.T) {
 	manager := NewManager(&config.Config{Services: map[string]config.Service{
-		"service": {Command: "true"},
+		"service": {Command: "exit 0"},
 	}})
 	defer manager.Shutdown()
 	svc, ok := manager.GetService("service")
@@ -33,9 +36,9 @@ func TestManagerServiceRetainsMoreThanOneThousandLogLines(t *testing.T) {
 
 func TestDependencyGatedStartExposesAndClearsQueuedIntent(t *testing.T) {
 	manager := NewManager(&config.Config{Project: "Test", Services: map[string]config.Service{
-		"server": {Command: "sleep 60", ReadyLogLine: "NEVER"},
+		"server": {Command: testutil.Script(t, "sleep", "60s"), ReadyLogLine: "NEVER"},
 		"api": {
-			Command: "sleep 60", DependsOn: []string{"server"},
+			Command: testutil.Script(t, "sleep", "60s"), DependsOn: []string{"server"},
 			DependencyConditions: map[string]config.DependencyConfig{
 				"server": {Condition: config.DependencyLogReady},
 			},
@@ -86,8 +89,8 @@ func TestDetachedLifecycleRunsStartAndStopDefinitions(t *testing.T) {
 	serviceConfig := config.Service{
 		Supervision: config.SupervisionDetached,
 		Lifecycle: config.LifecycleConfig{
-			Start: &config.Action{Command: "touch " + marker, Dir: directory, Shell: "/bin/sh"},
-			Stop:  &config.Action{Command: "rm " + marker, Dir: directory, Shell: "/bin/sh"},
+			Start: &config.Action{Command: testutil.Script(t, "write", marker, ""), Dir: directory},
+			Stop:  &config.Action{Command: testutil.Script(t, "remove", marker), Dir: directory},
 		},
 	}
 	manager := NewManager(&config.Config{Project: "Detached", Services: map[string]config.Service{"stack": serviceConfig}})
@@ -122,8 +125,8 @@ func TestDetachedStopFailureCanBeRetried(t *testing.T) {
 	serviceConfig := config.Service{
 		Supervision: config.SupervisionDetached,
 		Lifecycle: config.LifecycleConfig{
-			Start: &config.Action{Command: "exit 0", Dir: directory, Shell: "/bin/sh"},
-			Stop:  &config.Action{Command: "if [ -f " + marker + " ]; then exit 0; fi; touch " + marker + "; exit 1", Dir: directory, Shell: "/bin/sh"},
+			Start: &config.Action{Command: "exit 0", Dir: directory},
+			Stop:  &config.Action{Command: testutil.Script(t, "fail-once", marker), Dir: directory},
 		},
 	}
 	manager := NewManager(&config.Config{Project: "Detached", Services: map[string]config.Service{"stack": serviceConfig}})
@@ -156,10 +159,10 @@ func TestCancelDetachedStartLeavesUnknownAndAllowsCleanup(t *testing.T) {
 			Supervision: config.SupervisionDetached,
 			Lifecycle: config.LifecycleConfig{
 				Start: &config.Action{
-					Command: "touch start-began; sleep 30; touch start-finished",
-					Dir:     directory, Shell: "/bin/sh",
+					Command: testutil.Sequence(t, []string{"write", "start-began", ""}, []string{"sleep", "30s"}, []string{"write", "start-finished", ""}),
+					Dir:     directory,
 				},
-				Stop: &config.Action{Command: "touch cleaned", Dir: directory, Shell: "/bin/sh"},
+				Stop: &config.Action{Command: testutil.Script(t, "write", "cleaned", ""), Dir: directory},
 			},
 		},
 	}})
@@ -210,11 +213,11 @@ func TestDetachedStartAttachesToAlreadyRunningObservedResource(t *testing.T) {
 		"stack": {
 			Supervision: config.SupervisionDetached,
 			Lifecycle: config.LifecycleConfig{
-				Start: &config.Action{Command: "touch " + startInvoked, Dir: directory, Shell: "/bin/sh"},
-				Stop:  &config.Action{Command: "true", Dir: directory, Shell: "/bin/sh"},
+				Start: &config.Action{Command: testutil.Script(t, "write", startInvoked, ""), Dir: directory},
+				Stop:  &config.Action{Command: "exit 0", Dir: directory},
 				Status: &config.LifecycleStatusConfig{
 					CheckConfig: config.CheckConfig{
-						Type: config.CheckCommand, Command: "test -f " + running,
+						Type: config.CheckCommand, Command: testutil.Script(t, "exists", running),
 						Interval: time.Hour, Timeout: time.Second,
 					},
 					StoppedInterval: time.Hour, RunningExitCodes: []int{0}, StoppedExitCodes: []int{1},
@@ -271,8 +274,8 @@ func TestShutdownLeavesDetachedServiceRunningByDefault(t *testing.T) {
 	serviceConfig := config.Service{
 		Supervision: config.SupervisionDetached,
 		Lifecycle: config.LifecycleConfig{
-			Start: &config.Action{Command: "touch " + marker, Dir: directory, Shell: "/bin/sh"},
-			Stop:  &config.Action{Command: "rm " + marker, Dir: directory, Shell: "/bin/sh"},
+			Start: &config.Action{Command: testutil.Script(t, "write", marker, ""), Dir: directory},
+			Stop:  &config.Action{Command: testutil.Script(t, "remove", marker), Dir: directory},
 		},
 	}
 	manager := NewManager(&config.Config{Project: "Detached", Services: map[string]config.Service{"stack": serviceConfig}})
@@ -294,11 +297,11 @@ func TestShutdownDoesNotStopDetachedDependencyExcludedByStopOnExit(t *testing.T)
 		"stack": {
 			Supervision: config.SupervisionDetached,
 			Lifecycle: config.LifecycleConfig{
-				Start: &config.Action{Command: "touch " + marker, Dir: directory, Shell: "/bin/sh"},
-				Stop:  &config.Action{Command: "rm " + marker, Dir: directory, Shell: "/bin/sh"},
+				Start: &config.Action{Command: testutil.Script(t, "write", marker, ""), Dir: directory},
+				Stop:  &config.Action{Command: testutil.Script(t, "remove", marker), Dir: directory},
 			},
 		},
-		"api": {Command: "sleep 60", DependsOn: []string{"stack"}},
+		"api": {Command: testutil.Script(t, "sleep", "60s"), DependsOn: []string{"stack"}},
 	}})
 	if err := manager.StartAll(); err != nil {
 		t.Fatal(err)
@@ -317,7 +320,7 @@ func TestDetachedStatusReconcilesExternalState(t *testing.T) {
 	serviceConfig := config.Service{
 		Supervision: config.SupervisionDetached,
 		Lifecycle: config.LifecycleConfig{Status: &config.LifecycleStatusConfig{
-			CheckConfig:      config.CheckConfig{Type: config.CheckCommand, Command: "test -f " + marker, Interval: 10 * time.Millisecond, Timeout: time.Second, FailureThreshold: 1},
+			CheckConfig:      config.CheckConfig{Type: config.CheckCommand, Command: testutil.Script(t, "exists", marker), Interval: 10 * time.Millisecond, Timeout: time.Second, FailureThreshold: 1},
 			StoppedInterval:  10 * time.Millisecond,
 			RunningExitCodes: []int{0}, StoppedExitCodes: []int{1},
 		}},
@@ -342,9 +345,9 @@ func TestDetachedStatusCompletesRunAfterExternalStop(t *testing.T) {
 	serviceConfig := config.Service{
 		Supervision: config.SupervisionDetached,
 		Lifecycle: config.LifecycleConfig{
-			Start: &config.Action{Command: "touch " + marker, Dir: directory, Shell: "/bin/sh"},
+			Start: &config.Action{Command: testutil.Script(t, "write", marker, ""), Dir: directory},
 			Status: &config.LifecycleStatusConfig{CheckConfig: config.CheckConfig{
-				Type: config.CheckCommand, Command: "test -f " + marker, Interval: 10 * time.Millisecond, Timeout: time.Second,
+				Type: config.CheckCommand, Command: testutil.Script(t, "exists", marker), Interval: 10 * time.Millisecond, Timeout: time.Second,
 			}, StoppedInterval: 10 * time.Millisecond},
 		},
 	}
@@ -377,13 +380,13 @@ func TestDetachedProcessHealthyWaitsForReadinessNotStatus(t *testing.T) {
 		"stack": {
 			Supervision: config.SupervisionDetached,
 			Lifecycle: config.LifecycleConfig{Status: &config.LifecycleStatusConfig{
-				CheckConfig:     config.CheckConfig{Type: config.CheckCommand, Command: "test -f " + running, Interval: 10 * time.Millisecond, Timeout: time.Second},
+				CheckConfig:     config.CheckConfig{Type: config.CheckCommand, Command: testutil.Script(t, "exists", running), Interval: 10 * time.Millisecond, Timeout: time.Second},
 				StoppedInterval: 10 * time.Millisecond, RunningExitCodes: []int{0}, StoppedExitCodes: []int{1},
 			}},
-			HealthCheck: &config.HealthCheckConfig{Readiness: &config.CheckConfig{Type: config.CheckCommand, Command: "test -f " + ready, Interval: 10 * time.Millisecond, Timeout: time.Second}},
+			HealthCheck: &config.HealthCheckConfig{Readiness: &config.CheckConfig{Type: config.CheckCommand, Command: testutil.Script(t, "exists", ready), Interval: 10 * time.Millisecond, Timeout: time.Second}},
 		},
 		"api": {
-			Command: "touch " + apiStarted + "; sleep 10", Dir: directory, Shell: "/bin/sh", DependsOn: []string{"stack"},
+			Command: testutil.Sequence(t, []string{"write", apiStarted, ""}, []string{"sleep", "10s"}), Dir: directory, DependsOn: []string{"stack"},
 			DependencyConditions: map[string]config.DependencyConfig{"stack": {Condition: config.DependencyHealthy}},
 		},
 	}})
@@ -416,9 +419,9 @@ func TestDetachedLogFollowerStreamsAndStopsSeparately(t *testing.T) {
 	serviceConfig := config.Service{
 		Supervision: config.SupervisionDetached,
 		Lifecycle: config.LifecycleConfig{
-			Start: &config.Action{Command: "exit 0", Dir: directory, Shell: "/bin/sh"},
-			Stop:  &config.Action{Command: "exit 0", Dir: directory, Shell: "/bin/sh"},
-			Logs:  &config.Action{Command: "printf 'remote log\\n'; sleep 10", Dir: directory, Shell: "/bin/sh"},
+			Start: &config.Action{Command: "exit 0", Dir: directory},
+			Stop:  &config.Action{Command: "exit 0", Dir: directory},
+			Logs:  &config.Action{Command: testutil.Script(t, "stdout-sleep", "remote log\n", "10s"), Dir: directory},
 		},
 	}
 	manager := NewManager(&config.Config{Project: "Logs", Services: map[string]config.Service{"stack": serviceConfig}})
@@ -443,12 +446,16 @@ func TestDetachedLogFollowerStreamsAndStopsSeparately(t *testing.T) {
 }
 
 func TestDetachedLogFollowerKeepsOutputBeyondActionBuffer(t *testing.T) {
+	var logLines strings.Builder
+	for line := 1; line <= 20; line++ {
+		fmt.Fprintf(&logLines, "line-%02d\n", line)
+	}
 	directory := t.TempDir()
 	serviceConfig := config.Service{
 		Supervision: config.SupervisionDetached,
 		Lifecycle: config.LifecycleConfig{
-			Start: &config.Action{Command: "exit 0", Dir: directory, Shell: "/bin/sh"},
-			Logs:  &config.Action{Command: `i=1; while [ "$i" -le 20 ]; do printf 'line-%02d\n' "$i"; i=$((i+1)); done`, Dir: directory, Shell: "/bin/sh"},
+			Start: &config.Action{Command: "exit 0", Dir: directory},
+			Logs:  &config.Action{Command: testutil.Script(t, "stdout", logLines.String()), Dir: directory},
 		},
 	}
 	manager := NewManager(&config.Config{Project: "Logs", Services: map[string]config.Service{"stack": serviceConfig}})
@@ -482,8 +489,8 @@ func waitForServiceStatus(t *testing.T, service *Service, expected config.Servic
 
 func TestForceStartServicesSkipsDependencyClosure(t *testing.T) {
 	manager := NewManager(&config.Config{Project: "Test", Services: map[string]config.Service{
-		"database": {Command: "sleep 60"},
-		"api":      {Command: "sleep 60", DependsOn: []string{"database"}},
+		"database": {Command: testutil.Script(t, "sleep", "60s")},
+		"api":      {Command: testutil.Script(t, "sleep", "60s"), DependsOn: []string{"database"}},
 	}})
 	defer manager.Shutdown()
 
@@ -504,10 +511,10 @@ func TestStopServicesIncludesDependentsAndForceStopDoesNot(t *testing.T) {
 	newManager := func(t *testing.T) *Manager {
 		t.Helper()
 		manager := NewManager(&config.Config{Project: "Test", Services: map[string]config.Service{
-			"backend":  {Command: "sleep 60"},
-			"frontend": {Command: "sleep 60", DependsOn: []string{"backend"}},
-			"browser":  {Command: "sleep 60", DependsOn: []string{"frontend"}},
-			"worker":   {Command: "sleep 60"},
+			"backend":  {Command: testutil.Script(t, "sleep", "60s")},
+			"frontend": {Command: testutil.Script(t, "sleep", "60s"), DependsOn: []string{"backend"}},
+			"browser":  {Command: testutil.Script(t, "sleep", "60s"), DependsOn: []string{"frontend"}},
+			"worker":   {Command: testutil.Script(t, "sleep", "60s")},
 		}})
 		if err := manager.ForceStartServices([]string{"backend", "frontend", "browser", "worker"}); err != nil {
 			manager.Shutdown()
@@ -578,9 +585,9 @@ func TestExpandWithDependenciesLimitsBatchStartToRequestedClosure(t *testing.T) 
 func TestCompletionAndLogReadyDependencyConditions(t *testing.T) {
 	t.Run("completed successfully", func(t *testing.T) {
 		manager := NewManager(&config.Config{Project: "Test", Services: map[string]config.Service{
-			"migration": {Command: "sleep 0.05; exit 7", SuccessExitCodes: []int{7}},
+			"migration": {Command: testutil.Sequence(t, []string{"sleep", "50ms"}, []string{"exit", "7"}), SuccessExitCodes: []int{7}},
 			"api": {
-				Command: "sleep 60", DependsOn: []string{"migration"},
+				Command: testutil.Script(t, "sleep", "60s"), DependsOn: []string{"migration"},
 				DependencyConditions: map[string]config.DependencyConfig{"migration": {Condition: config.DependencyCompletedSuccessfully}},
 			},
 		}})
@@ -605,7 +612,7 @@ func TestCompletionAndLogReadyDependencyConditions(t *testing.T) {
 		manager := NewManager(&config.Config{Project: "Test", Services: map[string]config.Service{
 			"migration": {Command: "exit 2"},
 			"api": {
-				Command: "sleep 60", DependsOn: []string{"migration"},
+				Command: testutil.Script(t, "sleep", "60s"), DependsOn: []string{"migration"},
 				DependencyConditions: map[string]config.DependencyConfig{"migration": {Condition: config.DependencyCompletedSuccessfully}},
 			},
 		}})
@@ -622,9 +629,9 @@ func TestCompletionAndLogReadyDependencyConditions(t *testing.T) {
 
 	t.Run("log ready", func(t *testing.T) {
 		manager := NewManager(&config.Config{Project: "Test", Services: map[string]config.Service{
-			"server": {Command: "printf 'booting\\n'; sleep 0.05; printf 'READY on 9000\\n'; sleep 60", ReadyLogLine: `READY on \d+`},
+			"server": {Command: testutil.Sequence(t, []string{"echo", "booting"}, []string{"sleep", "50ms"}, []string{"echo", "READY on 9000"}, []string{"sleep", "60s"}), ReadyLogLine: `READY on \d+`},
 			"api": {
-				Command: "sleep 60", DependsOn: []string{"server"},
+				Command: testutil.Script(t, "sleep", "60s"), DependsOn: []string{"server"},
 				DependencyConditions: map[string]config.DependencyConfig{"server": {Condition: config.DependencyLogReady}},
 			},
 		}})
@@ -640,7 +647,7 @@ func TestCompletionAndLogReadyDependencyConditions(t *testing.T) {
 
 	t.Run("log ready without newline", func(t *testing.T) {
 		manager := NewManager(&config.Config{Project: "Test", Services: map[string]config.Service{
-			"server": {Command: "printf READY; sleep 60", ReadyLogLine: "READY"},
+			"server": {Command: testutil.Script(t, "stdout-sleep", "READY", "60s"), ReadyLogLine: "READY"},
 		}})
 		defer manager.Shutdown()
 		if err := manager.StartService("server"); err != nil {
@@ -655,7 +662,7 @@ func TestCompletionAndLogReadyDependencyConditions(t *testing.T) {
 
 	t.Run("log ready ignores previous run", func(t *testing.T) {
 		manager := NewManager(&config.Config{Project: "Test", Services: map[string]config.Service{
-			"server": {Command: "sleep 60", ReadyLogLine: "READY"},
+			"server": {Command: testutil.Script(t, "sleep", "60s"), ReadyLogLine: "READY"},
 		}})
 		defer manager.Shutdown()
 		service, _ := manager.GetService("server")
@@ -682,7 +689,7 @@ func TestOnFailureRecoveryHonorsRestartLimit(t *testing.T) {
 	countPath := filepath.Join(directory, "count")
 	manager := NewManager(&config.Config{Project: "Test", Services: map[string]config.Service{
 		"worker": {
-			Command: "printf x >> \"$COUNT_FILE\"; exit 1", Env: map[string]string{"COUNT_FILE": countPath},
+			Command: testutil.Sequence(t, []string{"append", countPath, "x"}, []string{"exit", "1"}), Env: map[string]string{"COUNT_FILE": countPath},
 			Availability: config.AvailabilityConfig{Restart: "on_failure", Backoff: 10 * time.Millisecond, MaxRestarts: 2},
 		},
 	}})
@@ -715,7 +722,7 @@ func TestOnFailureRecoveryHonorsRestartLimit(t *testing.T) {
 
 func TestStartAndStopAppendLifecycleBoundaries(t *testing.T) {
 	manager := NewManager(&config.Config{Project: "Test", Services: map[string]config.Service{
-		"api": {Command: "sleep 60"},
+		"api": {Command: testutil.Script(t, "sleep", "60s")},
 	}})
 	defer manager.Shutdown()
 	if err := manager.StartService("api"); err != nil {
@@ -741,9 +748,9 @@ func TestStartAndStopAppendLifecycleBoundaries(t *testing.T) {
 
 func TestApplyConfigPreservesUnchangedProcessesAndReconcilesChanges(t *testing.T) {
 	manager := NewManager(&config.Config{Project: "Test", Services: map[string]config.Service{
-		"stable":  {Command: "sleep 60"},
-		"changed": {Command: "sleep 60"},
-		"removed": {Command: "sleep 60"},
+		"stable":  {Command: testutil.Script(t, "sleep", "60s")},
+		"changed": {Command: testutil.Script(t, "sleep", "60s")},
+		"removed": {Command: testutil.Script(t, "sleep", "60s")},
 	}})
 	defer manager.Shutdown()
 	if err := manager.StartAll(); err != nil {
@@ -754,9 +761,9 @@ func TestApplyConfigPreservesUnchangedProcessesAndReconcilesChanges(t *testing.T
 	stablePID, changedPID := stableBefore.PID(), changedBefore.PID()
 
 	result, err := manager.ApplyConfig(&config.Config{Project: "Test", Services: map[string]config.Service{
-		"stable":  {Command: "sleep 60"},
-		"changed": {Command: "sleep 61"},
-		"added":   {Command: "sleep 60"},
+		"stable":  {Command: testutil.Script(t, "sleep", "60s")},
+		"changed": {Command: testutil.Script(t, "sleep", "61s")},
+		"added":   {Command: testutil.Script(t, "sleep", "60s")},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -790,7 +797,7 @@ func TestApplyConfigPreservesUnchangedProcessesAndReconcilesChanges(t *testing.T
 
 func TestApplyConfigDoesNotTransferProcessToNewStableIdentity(t *testing.T) {
 	current := &config.Config{Project: "Test", Services: map[string]config.Service{
-		"api": {Command: "sleep 60"},
+		"api": {Command: testutil.Script(t, "sleep", "60s")},
 	}, ServiceMetadata: map[string]config.EffectiveService{
 		"api": {ID: "svc_old", SourceID: "src_old", SourceName: "api", DisplayName: "api"},
 	}}
@@ -802,7 +809,7 @@ func TestApplyConfigDoesNotTransferProcessToNewStableIdentity(t *testing.T) {
 	before, _ := manager.GetService("api")
 	pid := before.PID()
 	next := &config.Config{Project: "Test", Services: map[string]config.Service{
-		"api": {Command: "sleep 60"},
+		"api": {Command: testutil.Script(t, "sleep", "60s")},
 	}, ServiceMetadata: map[string]config.EffectiveService{
 		"api": {ID: "svc_new", SourceID: "src_new", SourceName: "api", DisplayName: "api"},
 	}}
@@ -827,7 +834,7 @@ func TestApplyConfigDoesNotTransferProcessToNewStableIdentity(t *testing.T) {
 
 func TestPendingRestartRollsBackAcceptedSnapshotWhenStartFails(t *testing.T) {
 	current := &config.Config{Project: "Test", Services: map[string]config.Service{
-		"api": {Command: "sleep 60"},
+		"api": {Command: testutil.Script(t, "sleep", "60s")},
 	}, ServiceMetadata: map[string]config.EffectiveService{
 		"api": {ID: "svc_api", SourceID: "src_api", SourceName: "api", DisplayName: "api"},
 	}}
@@ -845,7 +852,7 @@ func TestPendingRestartRollsBackAcceptedSnapshotWhenStartFails(t *testing.T) {
 	if err := manager.RestartService("api"); err == nil {
 		t.Fatal("restart with no start capability unexpectedly succeeded")
 	}
-	if got := manager.Config().Services["api"].Command; got != "sleep 60" {
+	if got := manager.Config().Services["api"].Command; got != current.Services["api"].Command {
 		t.Fatalf("accepted snapshot was not rolled back: command=%q", got)
 	}
 	if len(manager.PendingChanges()) != 1 {
@@ -855,7 +862,7 @@ func TestPendingRestartRollsBackAcceptedSnapshotWhenStartFails(t *testing.T) {
 
 func TestApplyConfigDoesNotRestartServiceForActionOnlyChanges(t *testing.T) {
 	manager := NewManager(&config.Config{Project: "Test", Services: map[string]config.Service{
-		"api": {Command: "sleep 60", Actions: map[string]config.Action{
+		"api": {Command: testutil.Script(t, "sleep", "60s"), Actions: map[string]config.Action{
 			"migrate": {Command: "migrate-v1"},
 		}},
 	}})
@@ -867,7 +874,7 @@ func TestApplyConfigDoesNotRestartServiceForActionOnlyChanges(t *testing.T) {
 	pid := before.PID()
 
 	result, err := manager.ApplyConfig(&config.Config{Project: "Test", Services: map[string]config.Service{
-		"api": {Command: "sleep 60", Actions: map[string]config.Action{
+		"api": {Command: testutil.Script(t, "sleep", "60s"), Actions: map[string]config.Action{
 			"migrate": {Command: "migrate-v2"},
 		}},
 	}})
@@ -890,9 +897,9 @@ func TestApplyConfigHotReloadsYAMLActionOrder(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "kranz.yaml")
 	load := func(names []string) *config.Config {
 		t.Helper()
-		content := "project: Test\nservices:\n  api:\n    command: sleep 60\n    actions:\n"
+		content := "project: Test\nservices:\n  api:\n    command: " + testutil.YAMLScalar(testutil.Script(t, "sleep", "60s")) + "\n    actions:\n"
 		for _, name := range names {
-			content += "      " + name + ":\n        command: 'true'\n"
+			content += "      " + name + ":\n        command: exit 0\n"
 		}
 		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
 			t.Fatal(err)
@@ -954,9 +961,9 @@ func TestApplyConfigHotReloadsYAMLActionOrder(t *testing.T) {
 func TestApplyConfigUpdatesDetachedDefinitionWithoutCyclingResource(t *testing.T) {
 	directory := t.TempDir()
 	marker := filepath.Join(directory, "running")
-	start := &config.Action{Command: "touch " + marker, Dir: directory, Shell: "/bin/sh"}
+	start := &config.Action{Command: testutil.Script(t, "write", marker, ""), Dir: directory}
 	manager := NewManager(&config.Config{Project: "Detached", Services: map[string]config.Service{
-		"stack": {Supervision: config.SupervisionDetached, Lifecycle: config.LifecycleConfig{Start: start, Stop: &config.Action{Command: "rm " + marker}}},
+		"stack": {Supervision: config.SupervisionDetached, Lifecycle: config.LifecycleConfig{Start: start, Stop: &config.Action{Command: testutil.Script(t, "remove", marker)}}},
 	}})
 	defer manager.Shutdown()
 	if err := manager.StartService("stack"); err != nil {
@@ -964,7 +971,7 @@ func TestApplyConfigUpdatesDetachedDefinitionWithoutCyclingResource(t *testing.T
 	}
 	before, _ := manager.GetService("stack")
 	result, err := manager.ApplyConfig(&config.Config{Project: "Detached", Services: map[string]config.Service{
-		"stack": {Supervision: config.SupervisionDetached, Lifecycle: config.LifecycleConfig{Start: start, Stop: &config.Action{Command: "printf stopped"}}},
+		"stack": {Supervision: config.SupervisionDetached, Lifecycle: config.LifecycleConfig{Start: start, Stop: &config.Action{Command: testutil.Script(t, "stdout", "stopped")}}},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -980,13 +987,13 @@ func TestApplyConfigUpdatesDetachedDefinitionWithoutCyclingResource(t *testing.T
 		t.Fatal(err)
 	}
 	after, _ = manager.GetService("stack")
-	if after == before || after.Config.Lifecycle.Stop.Command != "printf stopped" {
+	if after == before || after.Config.Lifecycle.Stop.Command != testutil.Script(t, "stdout", "stopped") {
 		t.Fatal("explicit restart did not adopt detached definition")
 	}
 }
 
 func TestApplyConfigUpdatesRunningPortPolicyWithoutRestart(t *testing.T) {
-	initial := config.Service{Command: "sleep 60", Ports: []int{45000}}
+	initial := config.Service{Command: testutil.Script(t, "sleep", "60s"), Ports: []int{45000}}
 	manager := NewManager(&config.Config{Project: "Test", Services: map[string]config.Service{"api": initial}})
 	defer manager.Shutdown()
 	if err := manager.StartService("api"); err != nil {
@@ -1009,7 +1016,7 @@ func TestApplyConfigUpdatesRunningPortPolicyWithoutRestart(t *testing.T) {
 
 func TestDisablingPortDiscoveryClearsPortsAndRejectsInFlightScan(t *testing.T) {
 	enabled, disabled := true, false
-	initial := config.Service{Command: "sleep 60", DetectPorts: &enabled}
+	initial := config.Service{Command: testutil.Script(t, "sleep", "60s"), DetectPorts: &enabled}
 	manager := NewManager(&config.Config{Project: "Test", Services: map[string]config.Service{"api": initial}})
 	defer manager.Shutdown()
 	if err := manager.StartService("api"); err != nil {
@@ -1067,7 +1074,7 @@ func TestApplyConfigCanRemoveObserveOnlyDetachedService(t *testing.T) {
 
 func TestRestartAdoptsRenameAndAddNameCollision(t *testing.T) {
 	current := &config.Config{Project: "Test", Services: map[string]config.Service{
-		"api": {Command: "sleep 60"},
+		"api": {Command: testutil.Script(t, "sleep", "60s")},
 	}, ServiceMetadata: map[string]config.EffectiveService{
 		"api": {ID: "svc_old", SourceID: "src_old", SourceName: "api", DisplayName: "api"},
 	}}
@@ -1082,8 +1089,8 @@ func TestRestartAdoptsRenameAndAddNameCollision(t *testing.T) {
 	// A reload moves the running api to web/api while a different service takes
 	// the freed api name. Both pending changes share the display name api.
 	next := &config.Config{Project: "Test", Services: map[string]config.Service{
-		"web/api": {Command: "sleep 60"},
-		"api":     {Command: "sleep 60"},
+		"web/api": {Command: testutil.Script(t, "sleep", "60s")},
+		"api":     {Command: testutil.Script(t, "sleep", "60s")},
 	}, ServiceMetadata: map[string]config.EffectiveService{
 		"web/api": {ID: "svc_old", SourceID: "src_old", SourceName: "api", DisplayName: "web/api"},
 		"api":     {ID: "svc_new", SourceID: "src_new", SourceName: "api", DisplayName: "api"},
@@ -1120,7 +1127,7 @@ func TestRestartAdoptsRenameAndAddNameCollision(t *testing.T) {
 func TestReloadKeepsRunningServiceWhenStoppedRenameTakesItsName(t *testing.T) {
 	current := &config.Config{Project: "Test", Services: map[string]config.Service{
 		"former": {Command: "exit 0"},
-		"active": {Command: "sleep 60"},
+		"active": {Command: testutil.Script(t, "sleep", "60s")},
 	}, ServiceMetadata: map[string]config.EffectiveService{
 		"former": {ID: "svc_former", SourceID: "source_a", SourceName: "former", DisplayName: "former"},
 		"active": {ID: "svc_active", SourceID: "source_b", SourceName: "active", DisplayName: "active"},
@@ -1176,12 +1183,12 @@ func TestApplyConfigHotAppliesDetachedDefinitionWithoutStopCommand(t *testing.T)
 	directory := t.TempDir()
 	marker := filepath.Join(directory, "running")
 	// The updated start appends a byte to counter instead of touching marker.
-	// touch is idempotent, so a recycled resource would leave the marker check
+	// Creating the file is idempotent, so a recycled resource would leave the marker check
 	// passing; a counter line is evidence the start command actually ran.
 	counter := filepath.Join(directory, "start-ran")
 	manager := NewManager(&config.Config{Project: "Detached", Services: map[string]config.Service{
 		"stack": {Supervision: config.SupervisionDetached, Lifecycle: config.LifecycleConfig{
-			Start: &config.Action{Command: "touch " + marker, Dir: directory, Shell: "/bin/sh"},
+			Start: &config.Action{Command: testutil.Script(t, "write", marker, ""), Dir: directory},
 		}},
 	}})
 	defer manager.Shutdown()
@@ -1192,7 +1199,7 @@ func TestApplyConfigHotAppliesDetachedDefinitionWithoutStopCommand(t *testing.T)
 
 	result, err := manager.ApplyConfig(&config.Config{Project: "Detached", Services: map[string]config.Service{
 		"stack": {Supervision: config.SupervisionDetached, Lifecycle: config.LifecycleConfig{
-			Start: &config.Action{Command: "printf x >> " + counter, Dir: directory, Shell: "/bin/sh"},
+			Start: &config.Action{Command: testutil.Script(t, "append", counter, "x"), Dir: directory},
 		}},
 	}})
 	if err != nil {
@@ -1211,7 +1218,7 @@ func TestApplyConfigHotAppliesDetachedDefinitionWithoutStopCommand(t *testing.T)
 	if data, err := os.ReadFile(counter); err == nil && len(data) > 0 {
 		t.Fatalf("detached resource was cycled during reload: start command ran %d times", len(data))
 	}
-	if after.Config.Lifecycle.Start.Command != "printf x >> "+counter {
+	if after.Config.Lifecycle.Start.Command != testutil.Script(t, "append", counter, "x") {
 		t.Fatalf("detached definition was not updated: %q", after.Config.Lifecycle.Start.Command)
 	}
 }
@@ -1219,7 +1226,7 @@ func TestApplyConfigHotAppliesDetachedDefinitionWithoutStopCommand(t *testing.T)
 func TestDetachedRenamePreservesRunCatalog(t *testing.T) {
 	directory := t.TempDir()
 	definition := config.Service{Supervision: config.SupervisionDetached, Lifecycle: config.LifecycleConfig{
-		Start: &config.Action{Command: "exit 0", Dir: directory, Shell: "/bin/sh"},
+		Start: &config.Action{Command: "exit 0", Dir: directory},
 	}}
 	current := &config.Config{Project: "Detached", Services: map[string]config.Service{"old": definition},
 		ServiceMetadata: map[string]config.EffectiveService{"old": {ID: "svc_1", SourceID: "source_1", SourceName: "old", DisplayName: "old"}}}
@@ -1253,9 +1260,9 @@ func TestRestartAllSkipsPendingRemovalOfUnstoppableDetachedService(t *testing.T)
 	marker := filepath.Join(directory, "running")
 	manager := NewManager(&config.Config{Project: "Detached", Services: map[string]config.Service{
 		"stack": {Supervision: config.SupervisionDetached, Lifecycle: config.LifecycleConfig{
-			Start: &config.Action{Command: "touch " + marker, Dir: directory, Shell: "/bin/sh"},
+			Start: &config.Action{Command: testutil.Script(t, "write", marker, ""), Dir: directory},
 		}},
-		"worker": {Command: "sleep 60"},
+		"worker": {Command: testutil.Script(t, "sleep", "60s")},
 	}})
 	defer manager.Shutdown()
 	if err := manager.StartService("stack"); err != nil {
@@ -1268,7 +1275,7 @@ func TestRestartAllSkipsPendingRemovalOfUnstoppableDetachedService(t *testing.T)
 	// The reload drops the unstoppable detached resource: it stays running and
 	// becomes a pending removal until an explicit restart adopts it.
 	result, err := manager.ApplyConfig(&config.Config{Project: "Detached", Services: map[string]config.Service{
-		"worker": {Command: "sleep 60"},
+		"worker": {Command: testutil.Script(t, "sleep", "60s")},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -1294,7 +1301,7 @@ func TestRestartAllSkipsPendingRemovalOfUnstoppableDetachedService(t *testing.T)
 func TestApplyConfigPendingAdoptionDoesNotAliasProvenance(t *testing.T) {
 	current := &config.Config{
 		Project:  "Test",
-		Services: map[string]config.Service{"api": {Command: "sleep 60"}},
+		Services: map[string]config.Service{"api": {Command: testutil.Script(t, "sleep", "60s")}},
 		ServiceMetadata: map[string]config.EffectiveService{
 			"api": {ID: "svc_api", SourceID: "src_api", SourceName: "api", DisplayName: "api"},
 		},
@@ -1311,7 +1318,7 @@ func TestApplyConfigPendingAdoptionDoesNotAliasProvenance(t *testing.T) {
 
 	next := &config.Config{
 		Project:         "Test",
-		Services:        map[string]config.Service{"api": {Command: "sleep 61"}},
+		Services:        map[string]config.Service{"api": {Command: testutil.Script(t, "sleep", "61s")}},
 		ServiceMetadata: current.ServiceMetadata,
 		Provenance: []config.FieldProvenance{
 			{ServiceID: "svc_api", FieldPath: "command", ValueSourceID: "src_api"},
@@ -1346,13 +1353,13 @@ func TestPendingRestartForgetsChangedPrerequisite(t *testing.T) {
 		return config.Service{
 			Command: serviceCommand,
 			Actions: map[string]config.Action{
-				"prepare": {Command: prepareCommand, Dir: directory, Shell: "/bin/sh"},
+				"prepare": {Command: prepareCommand, Dir: directory},
 			},
 			BeforeStart: []config.Prerequisite{{Action: "prepare"}},
 		}
 	}
 	manager := NewManager(&config.Config{Project: "Test", Services: map[string]config.Service{
-		"api": serviceConfig("sleep 60", "printf 'a\\n' >> "+counter),
+		"api": serviceConfig(testutil.Script(t, "sleep", "60s"), testutil.Script(t, "append", counter, "a\n")),
 	}})
 	defer manager.Shutdown()
 	if err := manager.StartService("api"); err != nil {
@@ -1363,7 +1370,7 @@ func TestPendingRestartForgetsChangedPrerequisite(t *testing.T) {
 	}
 
 	next := &config.Config{Project: "Test", Services: map[string]config.Service{
-		"api": serviceConfig("sleep 61", "printf 'b\\n' >> "+counter),
+		"api": serviceConfig(testutil.Script(t, "sleep", "61s"), testutil.Script(t, "append", counter, "b\n")),
 	}}
 	if _, err := manager.ApplyConfig(next); err != nil {
 		t.Fatal(err)
@@ -1387,8 +1394,8 @@ func countFileLines(t *testing.T, path string) int {
 
 func TestExitOnEndRequestsProjectTerminationAndStopsPeers(t *testing.T) {
 	manager := NewManager(&config.Config{Project: "Test", Services: map[string]config.Service{
-		"peer": {Command: "sleep 60"},
-		"task": {Command: "sleep 0.05; exit 3", Availability: config.AvailabilityConfig{ExitOnEnd: true}},
+		"peer": {Command: testutil.Script(t, "sleep", "60s")},
+		"task": {Command: testutil.Sequence(t, []string{"sleep", "50ms"}, []string{"exit", "3"}), Availability: config.AvailabilityConfig{ExitOnEnd: true}},
 	}})
 	defer manager.Shutdown()
 	if err := manager.StartAll(); err != nil {
@@ -1466,8 +1473,8 @@ func TestStagedShutdownCanAbortAfterTheFinalServiceStops(t *testing.T) {
 		Supervision: config.SupervisionDetached,
 		StopOnExit:  &stopOnExit,
 		Lifecycle: config.LifecycleConfig{
-			Start: &config.Action{Command: "true", Shell: "/bin/sh"},
-			Stop:  &config.Action{Command: "true", Shell: "/bin/sh"},
+			Start: &config.Action{Command: "exit 0"},
+			Stop:  &config.Action{Command: "exit 0"},
 		},
 	}
 	manager := NewManager(&config.Config{Services: map[string]config.Service{"worker": serviceConfig}})
@@ -1503,8 +1510,8 @@ func TestStagedShutdownStopsAnInterruptedDetachedStart(t *testing.T) {
 		Supervision: config.SupervisionDetached,
 		StopOnExit:  &stopOnExit,
 		Lifecycle: config.LifecycleConfig{
-			Start: &config.Action{Command: "touch created; while :; do sleep 0.1; done", Dir: dir, Shell: "/bin/sh"},
-			Stop:  &config.Action{Command: "rm created", Dir: dir, Shell: "/bin/sh"},
+			Start: &config.Action{Command: testutil.Sequence(t, []string{"write", "created", ""}, []string{"sleep", "60s"}), Dir: dir},
+			Stop:  &config.Action{Command: testutil.Script(t, "remove", "created"), Dir: dir},
 		},
 	}
 	manager := NewManager(&config.Config{Services: map[string]config.Service{"worker": cfg}})

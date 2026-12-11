@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/kranz-org/kranz/internal/testutil"
 )
 
 // The composition catalog under examples/composition is documentation that must
@@ -171,10 +173,11 @@ func TestCompositionVirtualRootExample(t *testing.T) {
 }
 
 func TestCompositionSymlinkExample(t *testing.T) {
-	if _, err := os.Lstat(filepath.Join(compositionExamples, "symlinks", "explicit-link.yaml")); err != nil {
-		t.Skipf("example symlink unavailable: %v", err)
+	directory := symlinkExampleDirectory(t)
+	defaultCfg, err := Compose(LoadOptions{Directory: directory})
+	if err != nil {
+		t.Fatal(err)
 	}
-	defaultCfg := composeExample(t, "symlinks", LoadOptions{})
 	if len(defaultCfg.Services) != 2 {
 		t.Fatalf("default symlink services = %d, want 2", len(defaultCfg.Services))
 	}
@@ -183,7 +186,10 @@ func TestCompositionSymlinkExample(t *testing.T) {
 			t.Fatal("default discovery followed a symlink")
 		}
 	}
-	followed := composeExample(t, "symlinks", LoadOptions{FollowSymlinks: true})
+	followed, err := Compose(LoadOptions{Directory: directory, FollowSymlinks: true})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(followed.Services) != 2 {
 		t.Fatalf("opt-in symlink services = %d, want 2", len(followed.Services))
 	}
@@ -194,6 +200,40 @@ func TestCompositionSymlinkExample(t *testing.T) {
 	if !found {
 		t.Fatalf("opt-in discovery did not deduplicate the linked file: %#v", followed.CompositionDiagnostics)
 	}
+}
+
+// Git can check out symlinks as regular files containing the link target.
+func symlinkExampleDirectory(t *testing.T) string {
+	t.Helper()
+	source := filepath.Join(compositionExamples, "symlinks")
+	info, err := os.Lstat(filepath.Join(source, "explicit-link.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return source
+	}
+
+	directory := t.TempDir()
+	for _, file := range []string{"kranz.yaml", filepath.Join("real", "kranz.yaml")} {
+		data, err := os.ReadFile(filepath.Join(source, file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeCompositionFile(t, filepath.Join(directory, file), string(data))
+	}
+	for _, link := range []string{"explicit-link.yaml", filepath.Join("discover-here", "linked")} {
+		target, err := os.ReadFile(filepath.Join(source, link))
+		if err != nil {
+			t.Fatal(err)
+		}
+		destination := filepath.Join(directory, link)
+		if err := os.MkdirAll(filepath.Dir(destination), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		testutil.Symlink(t, filepath.Join(filepath.Dir(destination), filepath.FromSlash(string(target))), destination)
+	}
+	return directory
 }
 
 func TestCompositionNegativeExamples(t *testing.T) {

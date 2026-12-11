@@ -30,7 +30,7 @@ const cancelGrace = 5 * time.Second
 // app.API instead of a concrete type.
 type Client struct {
 	resourceUsageSupported bool
-	conn                   *net.UnixConn
+	conn                   net.Conn
 	c                      *codec
 
 	idSeq atomic.Uint64
@@ -86,18 +86,13 @@ func DialContextForShutdown(ctx context.Context, socketPath, clientVersion strin
 }
 
 func dialContextWithProtocolRange(ctx context.Context, socketPath, clientVersion string, identity ClientIdentity, protocolMin, protocolMax int) (*Client, error) {
-	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", socketPath)
+	conn, err := dialEndpoint(ctx, socketPath)
 	if err != nil {
 		return nil, fmt.Errorf("dial %s: %w", socketPath, err)
 	}
-	unixConn, ok := conn.(*net.UnixConn)
-	if !ok {
-		_ = conn.Close()
-		return nil, fmt.Errorf("connection to %s was not a Unix socket connection", socketPath)
-	}
 	client := &Client{
-		conn:    unixConn,
-		c:       newCodec(unixConn),
+		conn:    conn,
+		c:       newCodec(conn),
 		pending: make(map[uint64]chan envelope),
 		done:    make(chan struct{}),
 	}
@@ -105,7 +100,7 @@ func dialContextWithProtocolRange(ctx context.Context, socketPath, clientVersion
 	if !hasDeadline {
 		deadline = time.Now().Add(time.Second)
 	}
-	if err := unixConn.SetDeadline(deadline); err != nil {
+	if err := conn.SetDeadline(deadline); err != nil {
 		_ = conn.Close()
 		return nil, err
 	}
@@ -153,7 +148,7 @@ func dialContextWithProtocolRange(ctx context.Context, socketPath, clientVersion
 	}
 	client.c.version = hello.AgreedProtocol
 	client.resourceUsageSupported = hello.ResourceUsage
-	if err := unixConn.SetDeadline(time.Time{}); err != nil {
+	if err := conn.SetDeadline(time.Time{}); err != nil {
 		_ = conn.Close()
 		return nil, err
 	}

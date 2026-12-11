@@ -72,12 +72,18 @@ services:
         interval: 1s
         timeout: 1s
         failure_threshold: 2
+      liveness:
+        type: command
+        command: test -f .kranz-demo/stack.ready
+        interval: 1s
+        timeout: 1s
+        failure_threshold: 2
     actions:
       mark-ready:
         description: Make readiness pass so dependent-app can start.
         command: mkdir -p .kranz-demo && touch .kranz-demo/stack.ready
       mark-unready:
-        description: Make readiness fail while lifecycle status remains running.
+        description: Fail liveness while lifecycle status remains running.
         command: rm -f .kranz-demo/stack.ready
       status-unknown:
         description: Make the status probe return an unclassified exit code.

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os/exec"
 	"time"
+
+	"github.com/kranz-org/kranz/internal/shell"
 )
 
 // CommandResult retains the exit semantics needed by lifecycle status probes.
@@ -27,7 +29,7 @@ func RunCommandCheck(parent context.Context, command string, timeout time.Durati
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, "sh", "-c", command)
+	cmd := shell.CommandContext(ctx, "", command)
 	output, err := cmd.CombinedOutput()
 	result := CommandResult{ExitCode: 0, Output: string(output)}
 	if err == nil {

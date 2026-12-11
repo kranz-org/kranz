@@ -13,10 +13,11 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/kranz-org/kranz/internal/app"
 	"github.com/kranz-org/kranz/internal/config"
+	"github.com/kranz-org/kranz/internal/testutil"
 )
 
 func TestDetachOnExitLeavesRuntimeUsable(t *testing.T) {
-	cfg := &config.Config{Project: "Attached", Services: map[string]config.Service{"worker": {Command: "sleep 60"}}}
+	cfg := &config.Config{Project: "Attached", Services: map[string]config.Service{"worker": {Command: testutil.Script(t, "sleep", "60s")}}}
 	local := app.NewLocal(cfg, nil, app.Options{})
 	model := NewModelWithOptions(cfg, "test", ModelOptions{App: local, DetachOnExit: true})
 	if err := model.Shutdown(); err != nil {
@@ -34,7 +35,7 @@ func TestDetachOnExitLeavesRuntimeUsable(t *testing.T) {
 
 func TestQuitConfirmationCanStopOrDetachRuntime(t *testing.T) {
 	t.Run("detach", func(t *testing.T) {
-		cfg := &config.Config{Project: "Detached exit", Services: map[string]config.Service{"worker": {Command: "sleep 60"}}}
+		cfg := &config.Config{Project: "Detached exit", Services: map[string]config.Service{"worker": {Command: testutil.Script(t, "sleep", "60s")}}}
 		local := app.NewLocal(cfg, nil, app.Options{})
 		if err := local.StartServicesContext(context.Background(), []string{"worker"}); err != nil {
 			t.Fatal(err)
@@ -58,7 +59,7 @@ func TestQuitConfirmationCanStopOrDetachRuntime(t *testing.T) {
 	})
 
 	t.Run("stop", func(t *testing.T) {
-		cfg := &config.Config{Project: "Stopped exit", Services: map[string]config.Service{"worker": {Command: "sleep 60"}}}
+		cfg := &config.Config{Project: "Stopped exit", Services: map[string]config.Service{"worker": {Command: testutil.Script(t, "sleep", "60s")}}}
 		local := app.NewLocal(cfg, nil, app.Options{})
 		if err := local.StartServicesContext(context.Background(), []string{"worker"}); err != nil {
 			t.Fatal(err)
@@ -153,8 +154,8 @@ func TestDetachedServiceStartsFromUnknownAndConfirmsStop(t *testing.T) {
 		"stack": {
 			Supervision: config.SupervisionDetached,
 			Lifecycle: config.LifecycleConfig{
-				Start: &config.Action{Command: "touch " + marker, Dir: directory, Shell: "/bin/sh"},
-				Stop:  &config.Action{Command: "rm " + marker, Dir: directory, Shell: "/bin/sh"},
+				Start: &config.Action{Command: testutil.Script(t, "write", marker, ""), Dir: directory},
+				Stop:  &config.Action{Command: testutil.Script(t, "remove", marker), Dir: directory},
 			},
 		},
 	}}, "test")
@@ -237,11 +238,12 @@ func TestUnobservedDetachedServiceUsesNeutralExternalVisualState(t *testing.T) {
 func TestLifecycleStartConfirmationIsConfigurable(t *testing.T) {
 	directory := t.TempDir()
 	marker := filepath.Join(directory, "started")
+	startScript := testutil.Script(t, "write", marker, "")
 	confirm := true
 	model := NewModel(&config.Config{Project: "Confirmed start", Services: map[string]config.Service{
 		"migration": {
 			Lifecycle: config.LifecycleConfig{Start: &config.Action{
-				Command: "touch " + marker, Dir: directory, Shell: "/bin/sh", Confirm: &confirm,
+				Command: startScript, Dir: directory, Confirm: &confirm,
 			}},
 		},
 	}}, "test")
@@ -258,8 +260,8 @@ func TestLifecycleStartConfirmationIsConfigurable(t *testing.T) {
 			t.Fatalf("start confirmation body is missing %q:\n%s", expected, plainBody)
 		}
 	}
-	unwrappedBody := strings.ReplaceAll(plainBody, "\n  ", "")
-	if !strings.Contains(unwrappedBody, "touch "+marker) {
+	unwrappedBody := strings.Join(strings.Fields(plainBody), "")
+	if !strings.Contains(unwrappedBody, strings.Join(strings.Fields(startScript), "")) {
 		t.Fatalf("start confirmation body does not contain the complete command:\n%s", plainBody)
 	}
 	if body[0] != StartingBadgeStyle.Render("⚠ CONFIRM BEFORE STARTING") ||
@@ -283,7 +285,7 @@ func TestLifecycleStartConfirmationIsConfigurable(t *testing.T) {
 		t.Fatal("confirmed start was not scheduled")
 	}
 	_, _ = model.Update(command())
-	deadline := time.Now().Add(time.Second)
+	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		if _, err := os.Stat(marker); err == nil {
 			return
@@ -455,7 +457,7 @@ func TestTagsPanelSelectsLifecycleTargets(t *testing.T) {
 func TestStopInterruptsReadinessGatedStart(t *testing.T) {
 	model := NewModel(&config.Config{Project: "Test", Services: map[string]config.Service{
 		"api": {
-			Command: "sleep 60", Dir: ".", Shell: "sh",
+			Command: testutil.Script(t, "sleep", "60s"), Dir: ".",
 			HealthCheck: &config.HealthCheckConfig{Readiness: &config.CheckConfig{
 				Type: config.CheckCommand, Command: "exit 1", Interval: time.Hour, Timeout: time.Second,
 			}},
@@ -485,8 +487,8 @@ func TestStopInterruptsReadinessGatedStart(t *testing.T) {
 
 func TestShiftSForceStartsOnlySelectedService(t *testing.T) {
 	model := NewModel(&config.Config{Project: "Test", Services: map[string]config.Service{
-		"database": {Command: "sleep 60", Dir: ".", Shell: "sh"},
-		"api":      {Command: "sleep 60", Dir: ".", Shell: "sh", DependsOn: []string{"database"}},
+		"database": {Command: testutil.Script(t, "sleep", "60s"), Dir: "."},
+		"api":      {Command: testutil.Script(t, "sleep", "60s"), Dir: ".", DependsOn: []string{"database"}},
 	}}, "test")
 	defer model.Shutdown()
 	model.selected["api"] = true
@@ -511,8 +513,8 @@ func TestSStopsDependentsAndShiftSStopsOnlySelectedService(t *testing.T) {
 	newModel := func(t *testing.T) *Model {
 		t.Helper()
 		model := NewModel(&config.Config{Project: "Test", Services: map[string]config.Service{
-			"backend":  {Command: "sleep 60", Dir: ".", Shell: "sh"},
-			"frontend": {Command: "sleep 60", Dir: ".", Shell: "sh", DependsOn: []string{"backend"}},
+			"backend":  {Command: testutil.Script(t, "sleep", "60s"), Dir: "."},
+			"frontend": {Command: testutil.Script(t, "sleep", "60s"), Dir: ".", DependsOn: []string{"backend"}},
 		}}, "test")
 		if err := model.app.ForceStartServices([]string{"backend", "frontend"}); err != nil {
 			model.Shutdown()
@@ -576,9 +578,9 @@ func acceptServiceStop(t *testing.T, model *Model, command tea.Cmd) tea.Cmd {
 
 func TestShiftSOverridesQueuedDependencyStart(t *testing.T) {
 	model := NewModel(&config.Config{Project: "Test", Services: map[string]config.Service{
-		"server": {Command: "sleep 60", Dir: ".", Shell: "sh", ReadyLogLine: "NEVER"},
+		"server": {Command: testutil.Script(t, "sleep", "60s"), Dir: ".", ReadyLogLine: "NEVER"},
 		"api": {
-			Command: "sleep 60", Dir: ".", Shell: "sh", DependsOn: []string{"server"},
+			Command: testutil.Script(t, "sleep", "60s"), Dir: ".", DependsOn: []string{"server"},
 			DependencyConditions: map[string]config.DependencyConfig{
 				"server": {Condition: config.DependencyLogReady},
 			},
@@ -619,7 +621,7 @@ func TestShiftSOverridesQueuedDependencyStart(t *testing.T) {
 
 func TestMouseCanForceStartFocusedService(t *testing.T) {
 	model := NewModel(&config.Config{Project: "Test", Services: map[string]config.Service{
-		"api": {Command: "sleep 60", Dir: ".", Shell: "sh"},
+		"api": {Command: testutil.Script(t, "sleep", "60s"), Dir: "."},
 	}}, "test")
 	defer model.Shutdown()
 	model.width, model.height, model.ready = 80, 24, true
@@ -636,8 +638,8 @@ func TestMouseCanForceStartFocusedService(t *testing.T) {
 
 func TestMouseClickChangesServiceStartedByFooterAction(t *testing.T) {
 	model := NewModel(&config.Config{Project: "Test", Services: map[string]config.Service{
-		"api":    {Command: "sleep 60", Dir: ".", Shell: "sh"},
-		"worker": {Command: "sleep 60", Dir: ".", Shell: "sh"},
+		"api":    {Command: testutil.Script(t, "sleep", "60s"), Dir: "."},
+		"worker": {Command: testutil.Script(t, "sleep", "60s"), Dir: "."},
 	}}, "test")
 	defer model.Shutdown()
 	model.width, model.height, model.ready = 80, 24, true
@@ -659,8 +661,8 @@ func TestMouseClickChangesServiceStartedByFooterAction(t *testing.T) {
 
 func TestMouseCheckboxKeepsExplicitMultiSelection(t *testing.T) {
 	model := NewModel(&config.Config{Project: "Test", Services: map[string]config.Service{
-		"api":    {Command: "true"},
-		"worker": {Command: "true"},
+		"api":    {Command: "exit 0"},
+		"worker": {Command: "exit 0"},
 	}}, "test")
 	defer model.Shutdown()
 	model.width, model.height, model.ready = 80, 24, true
@@ -674,8 +676,8 @@ func TestMouseCheckboxKeepsExplicitMultiSelection(t *testing.T) {
 
 func TestMouseClickInTagGroupChangesServiceStartedByFooterAction(t *testing.T) {
 	model := NewModel(&config.Config{Project: "Test", Services: map[string]config.Service{
-		"api":    {Command: "sleep 60", Dir: ".", Shell: "sh", Tags: []string{"backend"}},
-		"worker": {Command: "sleep 60", Dir: ".", Shell: "sh", Tags: []string{"backend"}},
+		"api":    {Command: testutil.Script(t, "sleep", "60s"), Dir: ".", Tags: []string{"backend"}},
+		"worker": {Command: testutil.Script(t, "sleep", "60s"), Dir: ".", Tags: []string{"backend"}},
 	}}, "test")
 	defer model.Shutdown()
 	model.width, model.height, model.ready = 80, 24, true
@@ -699,9 +701,9 @@ func TestMouseClickInTagGroupChangesServiceStartedByFooterAction(t *testing.T) {
 
 func TestDetailsShowLifecycleConfiguration(t *testing.T) {
 	model := NewModel(&config.Config{Project: "Test", Services: map[string]config.Service{
-		"db": {Command: "sleep 60", ReadyLogLine: "READY"},
+		"db": {Command: testutil.Script(t, "sleep", "60s"), ReadyLogLine: "READY"},
 		"api": {
-			Command: "sleep 60", DependsOn: []string{"db"},
+			Command: testutil.Script(t, "sleep", "60s"), DependsOn: []string{"db"},
 			DependencyConditions: map[string]config.DependencyConfig{"db": {Condition: config.DependencyLogReady}},
 			Availability:         config.AvailabilityConfig{Restart: "on_failure", Backoff: 2 * time.Second, MaxRestarts: 3, ExitOnSkipped: true},
 			Shutdown:             config.ShutdownConfig{Signal: 2, Timeout: 5 * time.Second, ParentOnly: true},
@@ -743,20 +745,20 @@ func TestDetailsShowLifecycleConfiguration(t *testing.T) {
 func gatedModel(t *testing.T) *Model {
 	t.Helper()
 	model := NewModel(&config.Config{Project: "Test", Services: map[string]config.Service{
-		"server": {Command: "sleep 60", Dir: ".", Shell: "sh", ReadyLogLine: "NEVER"},
+		"server": {Command: testutil.Script(t, "sleep", "60s"), Dir: ".", ReadyLogLine: "NEVER"},
 		"api": {
-			Command: "sleep 60", Dir: ".", Shell: "sh", DependsOn: []string{"server"},
+			Command: testutil.Script(t, "sleep", "60s"), Dir: ".", DependsOn: []string{"server"},
 			DependencyConditions: map[string]config.DependencyConfig{
 				"server": {Condition: config.DependencyLogReady},
 			},
 		},
 		"api2": {
-			Command: "sleep 60", Dir: ".", Shell: "sh", DependsOn: []string{"server"},
+			Command: testutil.Script(t, "sleep", "60s"), Dir: ".", DependsOn: []string{"server"},
 			DependencyConditions: map[string]config.DependencyConfig{
 				"server": {Condition: config.DependencyLogReady},
 			},
 		},
-		"docs": {Command: "sleep 60", Dir: ".", Shell: "sh"},
+		"docs": {Command: testutil.Script(t, "sleep", "60s"), Dir: "."},
 	}}, "test")
 	return model
 }
@@ -1029,7 +1031,7 @@ func TestShiftATogglesFocusedServiceWithDependencies(t *testing.T) {
 	}
 }
 
-func TestShiftEAddsDependenciesOfAllMarkedServices(t *testing.T) {
+func TestShiftQAddsDependenciesOfFocusedAndMarkedServices(t *testing.T) {
 	model := NewModel(&config.Config{Services: map[string]config.Service{
 		"frontend-a": {DependsOn: []string{"backend-a"}, Tags: []string{"frontends"}},
 		"frontend-b": {DependsOn: []string{"backend-b"}, Tags: []string{"frontends"}},
@@ -1039,31 +1041,36 @@ func TestShiftEAddsDependenciesOfAllMarkedServices(t *testing.T) {
 		"worker":     {DependsOn: []string{"backend-a"}},
 	}}, "test")
 	t.Cleanup(func() { _ = model.Shutdown() })
-	expand := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'E'}}
-	_, cmd := model.handleKeyMsg(expand)
-	if cmd != nil || len(model.selected) != 0 {
-		t.Fatal("Shift+E expanded the focused service without an explicit selection")
-	}
-
-	mark := func(name string) {
+	expand := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'Q'}}
+	focus := func(name string) {
 		t.Helper()
 		for index, svc := range model.services {
 			if svc.Name == name {
 				model.moveFocus(index)
-				_, _ = model.handleKeyMsg(tea.KeyMsg{Type: tea.KeySpace})
 				return
 			}
 		}
 		t.Fatalf("missing test service %s", name)
 	}
-	mark("frontend-a")
-	mark("frontend-b")
-	want := nameSet([]string{"frontend-a", "frontend-b", "backend-a", "backend-b", "storage"})
+	focus("frontend-a")
+	_, cmd := model.handleKeyMsg(expand)
+	want := nameSet([]string{"frontend-a", "backend-a", "storage"})
+	if cmd != nil || !maps.Equal(model.selected, want) {
+		t.Fatalf("Shift+Q from empty selection marked %v, want %v", model.selected, want)
+	}
+
+	clear(model.selected)
+	for _, name := range []string{"frontend-a", "frontend-b"} {
+		focus(name)
+		_, _ = model.handleKeyMsg(tea.KeyMsg{Type: tea.KeySpace})
+	}
+	focus("worker")
+	want = nameSet([]string{"frontend-a", "frontend-b", "backend-a", "backend-b", "storage", "worker"})
 
 	for range 2 {
 		_, cmd = model.handleKeyMsg(expand)
 		if cmd != nil || len(model.operations) != 0 || model.mode != ModeNormal || !maps.Equal(model.selected, want) {
-			t.Fatalf("Shift+E should only add the selected services' dependencies, got %v", model.selected)
+			t.Fatalf("Shift+Q should add dependencies from the cursor and marked services, got %v", model.selected)
 		}
 	}
 
@@ -1083,10 +1090,10 @@ func TestShiftEAddsDependenciesOfAllMarkedServices(t *testing.T) {
 
 func TestShiftRRestartsOnlySelectedTargets(t *testing.T) {
 	model := NewModel(&config.Config{Project: "Test", Services: map[string]config.Service{
-		"database": {Command: "sleep 60", Dir: ".", Shell: "sh"},
-		"api":      {Command: "sleep 60", Dir: ".", Shell: "sh", DependsOn: []string{"database"}},
-		"frontend": {Command: "sleep 60", Dir: ".", Shell: "sh", DependsOn: []string{"api"}},
-		"worker":   {Command: "sleep 60", Dir: ".", Shell: "sh"},
+		"database": {Command: testutil.Script(t, "sleep", "60s"), Dir: "."},
+		"api":      {Command: testutil.Script(t, "sleep", "60s"), Dir: ".", DependsOn: []string{"database"}},
+		"frontend": {Command: testutil.Script(t, "sleep", "60s"), Dir: ".", DependsOn: []string{"api"}},
+		"worker":   {Command: testutil.Script(t, "sleep", "60s"), Dir: "."},
 	}}, "test")
 	defer model.Shutdown()
 	if err := model.app.ForceStartServices([]string{"api", "frontend"}); err != nil {
@@ -1168,5 +1175,38 @@ func TestSelectedOnlyStartRunsChosenDependenciesFirst(t *testing.T) {
 				t.Errorf("executed order = %q, want %q", got, want)
 			}
 		})
+	}
+}
+
+func TestShiftDAndShiftESelectTransitiveDependents(t *testing.T) {
+	model := NewModel(&config.Config{Services: map[string]config.Service{
+		"storage": {},
+		"api":     {DependsOn: []string{"storage"}},
+		"web":     {DependsOn: []string{"api"}},
+		"worker":  {DependsOn: []string{"api"}},
+		"other":   {},
+	}}, "test")
+	t.Cleanup(func() { _ = model.Shutdown() })
+	for i, service := range model.services {
+		if service.Name == "api" {
+			model.moveFocus(i)
+			break
+		}
+	}
+	want := nameSet([]string{"api", "web", "worker"})
+	_, _ = model.handleKeyMsg(keyMessage("E"))
+	if !maps.Equal(model.selected, want) {
+		t.Fatalf("Shift+E from empty selection marked %v, want %v", model.selected, want)
+	}
+	model.selected = nameSet([]string{"other"})
+	_, _ = model.handleKeyMsg(keyMessage("D"))
+	if !maps.Equal(model.selected, want) {
+		t.Fatalf("Shift+D selected %v, want %v", model.selected, want)
+	}
+	model.selected = nameSet([]string{"storage", "other"})
+	want = nameSet([]string{"storage", "api", "web", "worker", "other"})
+	_, _ = model.handleKeyMsg(keyMessage("E"))
+	if !maps.Equal(model.selected, want) || len(model.operations) != 0 {
+		t.Fatalf("Shift+E selected %v, want %v without starting services", model.selected, want)
 	}
 }

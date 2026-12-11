@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/kranz-org/kranz/internal/config"
+	"github.com/kranz-org/kranz/internal/testutil"
 )
 
 func TestRestartReadsEnvironmentFilesWithoutConfigReload(t *testing.T) {
@@ -19,12 +20,11 @@ func TestRestartReadsEnvironmentFilesWithoutConfigReload(t *testing.T) {
 		}
 	}
 	write(".env", "LIVE=first\nREMOVED=old\nINLINE=file\n")
+	script := testutil.Sequence(t, []string{"environment-line", "env", "LIVE", "REMOVED", "INLINE"}, []string{"sleep", "60s"})
 	write("kranz.yaml", `project: demo
-defaults:
-  dir: `+dir+`
 services:
   api:
-    command: 'printf "env:%s:%s:%s\n" "$$LIVE" "$${REMOVED-unset}" "$$INLINE"; exec sleep 60'
+    command: `+testutil.YAMLScalar(script)+`
     env: {INLINE: accepted}
 `)
 	cfg, err := config.Load(filepath.Join(dir, "kranz.yaml"))

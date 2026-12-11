@@ -3,18 +3,21 @@ package runtime
 import (
 	"context"
 	"errors"
+	"flag"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/kranz-org/kranz/internal/app"
 	"github.com/kranz-org/kranz/internal/config"
+	"github.com/kranz-org/kranz/internal/testutil"
 )
 
 func TestStagedShutdownAbortFinishesOnlyTheCurrentStop(t *testing.T) {
-	client, peer, supervisor, dir := stagedShutdownFixture(t, "exit 0")
+	client, peer, supervisor, dir := stagedShutdownFixture(t, 0)
 	if err := client.StartShutdown(); err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +82,7 @@ func TestStagedShutdownAbortFinishesOnlyTheCurrentStop(t *testing.T) {
 }
 
 func TestStagedShutdownSurvivesInitiatorDisconnect(t *testing.T) {
-	client, peer, supervisor, dir := stagedShutdownFixture(t, "exit 0")
+	client, peer, supervisor, dir := stagedShutdownFixture(t, 0)
 	if err := client.StartShutdown(); err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +98,7 @@ func TestStagedShutdownSurvivesInitiatorDisconnect(t *testing.T) {
 }
 
 func TestStagedShutdownCollectsStopErrorsAndKeepsRuntimeUsable(t *testing.T) {
-	client, _, supervisor, dir := stagedShutdownFixture(t, "exit 7")
+	client, _, supervisor, dir := stagedShutdownFixture(t, 7)
 	if err := client.StartShutdown(); err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +121,7 @@ func TestStagedShutdownCollectsStopErrorsAndKeepsRuntimeUsable(t *testing.T) {
 }
 
 func TestStagedShutdownReportsAbortAndInFlightStopError(t *testing.T) {
-	client, _, _, dir := stagedShutdownFixture(t, "exit 7")
+	client, _, _, dir := stagedShutdownFixture(t, 7)
 	if err := client.StartShutdown(); err != nil {
 		t.Fatal(err)
 	}
@@ -134,29 +137,33 @@ func TestStagedShutdownReportsAbortAndInFlightStopError(t *testing.T) {
 	assertShutdownServiceStatus(t, client, "store", config.StatusRunning)
 }
 
-func stagedShutdownFixture(t *testing.T, workerResult string) (*Client, *Client, *Supervisor, string) {
+func stagedShutdownFixture(t *testing.T, workerResult int) (*Client, *Client, *Supervisor, string) {
 	t.Helper()
 	dir := t.TempDir()
 	stopOnExit := true
-	service := func(stop string) config.Service {
+	service := func(stop []string) config.Service {
 		return config.Service{
 			Supervision: config.SupervisionDetached,
 			StopOnExit:  &stopOnExit,
 			Lifecycle: config.LifecycleConfig{
-				Start: &config.Action{Command: "true", Dir: dir, Shell: "/bin/sh"},
-				Stop:  &config.Action{Command: stop, Dir: dir, Shell: "/bin/sh", Timeout: 4 * time.Second},
+				Start: &config.Action{Argv: testutil.Argv(t, "exit", "0"), Dir: dir},
+				Stop:  &config.Action{Argv: stop, Dir: dir, Timeout: 4 * time.Second},
 			},
 		}
 	}
-	worker := service("touch worker-in-stop; while [ ! -e release ]; do sleep 0.02; done; " + workerResult)
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker := service([]string{executable, "-test.run=^TestStagedShutdownWorkerProcess$", "--", "kranz-stop-worker", strconv.Itoa(workerResult)})
 	worker.DependsOn = []string{"store"}
 	cfg := &config.Config{
 		Project:      "Test shop",
 		ServiceOrder: []string{"store", "worker", "extra"},
 		Services: map[string]config.Service{
-			"store":  service("touch store-stopped"),
+			"store":  service(testutil.Argv(t, "write", "store-stopped", "")),
 			"worker": worker,
-			"extra":  service("true"),
+			"extra":  service(testutil.Argv(t, "exit", "0")),
 		},
 	}
 	local := app.NewLocal(cfg, nil, app.Options{})
@@ -255,5 +262,33 @@ func assertShutdownServiceStatus(t *testing.T, client *Client, name string, expe
 	}
 	if svc.State.Status != expected {
 		t.Fatalf("service %q status = %s, want %s", name, svc.State.Status, expected)
+	}
+}
+
+// TestStagedShutdownWorkerProcess is the worker's stop command. The controlling
+// test observes the marker and releases this subprocess when assertions finish.
+func TestStagedShutdownWorkerProcess(t *testing.T) {
+	args := flag.Args()
+	if len(args) != 2 || args[0] != "kranz-stop-worker" {
+		return
+	}
+	code, err := strconv.Atoi(args[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("worker-in-stop", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if _, err := os.Stat("release"); err == nil {
+			os.Exit(code)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("test did not release the stop command")
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }

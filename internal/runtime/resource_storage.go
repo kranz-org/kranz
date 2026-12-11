@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -38,6 +39,9 @@ func runtimeResourceStorage(metadata SessionMetadata) *resourceStorage {
 	directory := filepath.Clean(metadata.Directory)
 	if canonical, err := filepath.EvalSymlinks(directory); err == nil {
 		directory = canonical
+	}
+	if goruntime.GOOS == "windows" {
+		directory = strings.ToLower(directory)
 	}
 	identity := sha256.Sum256([]byte(metadata.Name + "\x00" + directory))
 	return &resourceStorage{directory: filepath.Join(base, "kranz", "resource-history", fmt.Sprintf("%x", identity[:16]))}
@@ -173,6 +177,10 @@ func (s *resourceStorage) prune(paths []string, now time.Time, reserved int64) b
 		info, err := os.Lstat(path)
 		if err != nil || !info.Mode().IsRegular() {
 			ok = false
+			continue
+		}
+		if s.file != nil && s.file.Name() == path {
+			total += info.Size()
 			continue
 		}
 		if hour+3600 <= cutoff {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/kranz-org/kranz/internal/config"
+	"github.com/kranz-org/kranz/internal/testutil"
 )
 
 func TestServicesSnapshotReflectsConfigAndRuntimeState(t *testing.T) {
@@ -38,8 +39,9 @@ func TestServicesSnapshotReflectsConfigAndRuntimeState(t *testing.T) {
 }
 
 func TestServiceSnapshotShowsHotReloadedPorts(t *testing.T) {
+	command := testutil.Script(t, "sleep", "60s")
 	cfg := &config.Config{Project: "Test", Services: map[string]config.Service{
-		"api": {Command: "sleep 60", Ports: []int{45000}},
+		"api": {Command: command, Ports: []int{45000}},
 	}}
 	local := NewLocal(cfg, nil, Options{})
 	defer func() { _ = local.Shutdown() }()
@@ -47,7 +49,7 @@ func TestServiceSnapshotShowsHotReloadedPorts(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := local.manager.ApplyConfig(&config.Config{Project: "Test", Services: map[string]config.Service{
-		"api": {Command: "sleep 60"},
+		"api": {Command: command},
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +83,7 @@ func TestStartConfirmationNamesIncludesConfirmedDependencies(t *testing.T) {
 
 func TestRequiresStopConfirmationOnlyForStoppableServices(t *testing.T) {
 	cfg := &config.Config{Project: "Test", Services: map[string]config.Service{
-		"api": {Command: "sleep 60"},
+		"api": {Command: testutil.Script(t, "sleep", "60s")},
 	}}
 	local := NewLocal(cfg, nil, Options{})
 	defer func() { _ = local.Shutdown() }()
@@ -100,22 +102,22 @@ func TestRequiresStopConfirmationOnlyForStoppableServices(t *testing.T) {
 func TestShutdownPlanClassifiesManagedAndDetachedServices(t *testing.T) {
 	stopOnExit := true
 	cfg := &config.Config{Project: "Test", Services: map[string]config.Service{
-		"api": {Command: "sleep 60"},
+		"api": {Command: testutil.Script(t, "sleep", "60s")},
 		// StopOnExit defaults to false for a detached resource (Kranz does not
 		// own it), so this one must opt in explicitly to land in DetachedStop.
 		"external": {
 			Supervision: config.SupervisionDetached,
 			StopOnExit:  &stopOnExit,
 			Lifecycle: config.LifecycleConfig{
-				Start: &config.Action{Command: "true"},
-				Stop:  &config.Action{Command: "true"},
+				Start: &config.Action{Command: "exit 0"},
+				Stop:  &config.Action{Command: "exit 0"},
 			},
 		},
 		"unmanaged": {
 			Supervision: config.SupervisionDetached,
 			Lifecycle: config.LifecycleConfig{
-				Start: &config.Action{Command: "true"},
-				Stop:  &config.Action{Command: "true"},
+				Start: &config.Action{Command: "exit 0"},
+				Stop:  &config.Action{Command: "exit 0"},
 			},
 		},
 	}}

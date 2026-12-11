@@ -32,7 +32,9 @@ actions, search controls, and the theme picker.
 | `Ctrl+R` | Confirm restart of all active services |
 | `a` | Select or clear all services |
 | `Shift+A` | Replace the selection with the focused service and its direct and transitive dependencies, or clear it if the same set is already selected |
-| `Shift+E` | Add the direct and transitive dependencies of all selected services to the selection |
+| `Shift+D` | Replace the selection with the focused service and its direct and transitive dependents |
+| `Shift+Q` | Add the focused service and the direct and transitive dependencies of focused or selected services to the selection |
+| `Shift+E` | Add the focused service and the direct and transitive dependents of focused or selected services to the selection |
 | `Ctrl+A` | Confirm stop all |
 | `Shift+T` | Clear tag selection |
 
@@ -73,8 +75,8 @@ services, services starting or waiting for readiness, and services stopping.
 | `↑` / `↓`, `k` / `j`, mouse wheel | Select a row or scroll process details |
 | `Page Up` / `Page Down`, `Home` / `End` | Scroll by a page or jump to the start or end |
 | `↑` from the first row | Focus the sort header on a live list. Use `←` or `→` to choose a column, `a` or `d` to set ascending or descending order, and `↓` to return to the rows |
-| `w` | Cycle the chart window through 1, 2, 5, and 10 minutes and 1 hour |
-| `r` | Cycle the live refresh interval through 1, 2, 5, and 10 seconds |
+| `w` / `Shift+W` | Move forward or backward through the chart windows of 1, 2, 5, and 10 minutes and 1 hour |
+| `r` / `Shift+R` | Move forward or backward through the live refresh intervals of 1, 2, 5, and 10 seconds |
 | `Esc` | Return from details to the parent list, or close Resources from a list or directly opened details |
 | `Ctrl+P` or `q` | Close Resources |
 

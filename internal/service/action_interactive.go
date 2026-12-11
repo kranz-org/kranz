@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/kranz-org/kranz/internal/config"
+	"github.com/kranz-org/kranz/internal/shell"
 )
 
 // interactiveHandoffNotice replaces captured output for an interactive action.
@@ -220,11 +221,7 @@ func interactiveCommand(action config.Action) *exec.Cmd {
 	if len(action.Argv) > 0 {
 		command = exec.Command(action.Argv[0], action.Argv[1:]...)
 	} else {
-		shell := action.Shell
-		if shell == "" {
-			shell = "sh"
-		}
-		command = exec.Command(shell, "-c", action.Command)
+		command = shell.Command(action.Shell, action.Command)
 	}
 	// The action keeps the terminal it was given, so no process group of its
 	// own: Ctrl+C must reach the command the user is looking at.

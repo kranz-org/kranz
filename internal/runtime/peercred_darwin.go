@@ -12,11 +12,15 @@ import (
 
 // verifyPeerUser confirms conn's remote end belongs to the same OS user as
 // this process. Kranz's runtime directory is already restricted to the owner
-// by filesystem permissions (see socket.go); this check defends the socket
+// by filesystem permissions; this check defends the socket
 // itself against another local user who can still connect to a Unix socket
 // they can see, even one they cannot read the metadata for.
-func verifyPeerUser(conn *net.UnixConn) error {
-	raw, err := conn.SyscallConn()
+func verifyPeerUser(conn net.Conn) error {
+	unixConn, ok := conn.(*net.UnixConn)
+	if !ok {
+		return fmt.Errorf("inspect peer connection: expected Unix socket")
+	}
+	raw, err := unixConn.SyscallConn()
 	if err != nil {
 		return fmt.Errorf("inspect peer connection: %w", err)
 	}

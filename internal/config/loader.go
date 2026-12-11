@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kranz-org/kranz/internal/shell"
 	"gopkg.in/yaml.v3"
 )
 
@@ -665,7 +666,7 @@ func applyDefaults(cfg *Config) error {
 	}
 	defShell := cfg.Defaults.Shell
 	if defShell == "" {
-		defShell = "/bin/bash"
+		defShell = shell.DefaultServiceShell()
 	}
 
 	for name, svc := range cfg.Services {

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -12,10 +13,11 @@ import (
 	"github.com/kranz-org/kranz/internal/app"
 	"github.com/kranz-org/kranz/internal/config"
 	kranzruntime "github.com/kranz-org/kranz/internal/runtime"
+	"github.com/kranz-org/kranz/internal/testutil"
 )
 
 // testRuntime is one real local supervisor, registered in a real (temp)
-// registry and reachable over a real Unix socket — the same stack a live
+// registry and reachable over the platform IPC transport — the same stack a live
 // `kranz up -d` builds — so the switching tests below exercise the actual
 // discovery, handshake, and RPC path rather than a fake app.API.
 type testRuntime struct {
@@ -72,7 +74,7 @@ func startTestRuntime(t *testing.T, registry *kranzruntime.Registry, name string
 	if err != nil {
 		t.Fatalf("prepare %s: %v", name, err)
 	}
-	local := app.NewLocal(cfg, []string{directory + "/kranz.yaml"}, app.Options{SessionID: metadata.ID})
+	local := app.NewLocal(cfg, []string{filepath.Join(directory, "kranz.yaml")}, app.Options{SessionID: metadata.ID})
 	supervisor := kranzruntime.NewSupervisor(local)
 	if err := supervisor.Listen(metadata.Socket); err != nil {
 		t.Fatalf("listen %s: %v", name, err)
@@ -163,16 +165,16 @@ func emptyProjectConfig(project string) *config.Config {
 // serviceProjectConfig gives a test runtime one service, which is what the
 // run-history half of the UI state needs: without a service there is no run
 // target to select a run within.
-func serviceProjectConfig(project, service string) *config.Config {
+func serviceProjectConfig(t *testing.T, project, service string) *config.Config {
 	return &config.Config{Project: project, Services: map[string]config.Service{
-		service: {Command: "sleep 60", Dir: ".", Shell: "sh"},
+		service: {Command: testutil.Script(t, "sleep", "60s"), Dir: "."},
 	}}
 }
 
 func TestSwitcherStopsSelectedRuntimeWithoutAttaching(t *testing.T) {
 	registry := testRegistry(t)
 	current := startTestRuntime(t, registry, "current", emptyProjectConfig("Current"), t.TempDir())
-	target := startTestRuntime(t, registry, "target", serviceProjectConfig("Target", "worker"), t.TempDir())
+	target := startTestRuntime(t, registry, "target", serviceProjectConfig(t, "Target", "worker"), t.TempDir())
 	if err := target.client.StartServicesContext(context.Background(), []string{"worker"}); err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +247,7 @@ func switchTo(t *testing.T, model *Model, target kranzruntime.SessionRecord) {
 
 func TestRuntimeSwitcherEndToEndSwitchesAndRestoresState(t *testing.T) {
 	registry := testRegistry(t)
-	alpha := startTestRuntime(t, registry, "switch-alpha", serviceProjectConfig("Alpha", "api"), t.TempDir())
+	alpha := startTestRuntime(t, registry, "switch-alpha", serviceProjectConfig(t, "Alpha", "api"), t.TempDir())
 	beta := startTestRuntime(t, registry, "switch-beta", emptyProjectConfig("Beta"), t.TempDir())
 
 	model := newSwitchableTestModel(t, registry, alpha, ModelOptions{})
@@ -292,7 +294,7 @@ func TestRuntimeSwitcherEndToEndSwitchesAndRestoresState(t *testing.T) {
 	if model.workingDirectory != beta.record.Directory {
 		t.Fatalf("working directory = %q, want target runtime directory %q", model.workingDirectory, beta.record.Directory)
 	}
-	if len(model.configPaths) != 1 || model.configPaths[0] != beta.record.Directory+"/kranz.yaml" {
+	if len(model.configPaths) != 1 || model.configPaths[0] != filepath.Join(beta.record.Directory, "kranz.yaml") {
 		t.Fatalf("config paths = %#v, want target runtime config path", model.configPaths)
 	}
 	if model.operation != "" || model.operationCancel != nil || oldOperationCanceled {
@@ -332,7 +334,7 @@ func TestRuntimeSwitcherEndToEndSwitchesAndRestoresState(t *testing.T) {
 
 func TestCloseAndChooseStopsCurrentRuntimeAndSwitchesWithoutLeavingTUI(t *testing.T) {
 	registry := testRegistry(t)
-	alpha := startTestRuntime(t, registry, "close-alpha", serviceProjectConfig("Alpha", "worker"), t.TempDir())
+	alpha := startTestRuntime(t, registry, "close-alpha", serviceProjectConfig(t, "Alpha", "worker"), t.TempDir())
 	beta := startTestRuntime(t, registry, "close-beta", emptyProjectConfig("Beta"), t.TempDir())
 	model := newSwitchableTestModel(t, registry, alpha, ModelOptions{DetachOnExit: true})
 	if err := alpha.client.StartServicesContext(context.Background(), []string{"worker"}); err != nil {

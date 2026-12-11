@@ -13,6 +13,7 @@ import (
 	"github.com/kranz-org/kranz/internal/app"
 	"github.com/kranz-org/kranz/internal/config"
 	"github.com/kranz-org/kranz/internal/logcommand"
+	"github.com/kranz-org/kranz/internal/shell"
 )
 
 // A processor belongs to a selected history window, never to a service's
@@ -64,7 +65,7 @@ func (m *Model) effectiveLogCommand(target app.RunTarget) config.LogCommandConfi
 		result.Mode = config.LogCommandStream
 	}
 	if result.Shell == "" {
-		result.Shell = "/bin/sh"
+		result.Shell = shell.DefaultLogShell()
 	}
 	return result
 }
@@ -484,7 +485,7 @@ func (m *Model) logViewerCommand() (*exec.Cmd, func(), error) {
 		return nil, func() {}, err
 	}
 	command := key.command
-	process := exec.Command(command.Shell, "-c", command.Command)
+	process := shell.Command(command.Shell, command.Command)
 	process.Dir = m.workingDirectory
 	process.Env = commandEnvironment("KRANZ_LOG_FILE="+file.Name(), "KRANZ_LOG_TARGET="+runTargetLabel(key.target),
 		"KRANZ_LOG_SCOPE="+logCommandScopeLabel(key), "KRANZ_LOG_RUN="+strconv.FormatUint(uint64(logCommandRunNumber(key)), 10), "KRANZ_LOG_LINES="+strconv.Itoa(strings.Count(text.String(), "\n")))

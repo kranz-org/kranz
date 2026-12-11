@@ -9,13 +9,15 @@ import (
 	"time"
 
 	"github.com/kranz-org/kranz/internal/config"
+
+	"github.com/kranz-org/kranz/internal/testutil"
 )
 
 func interactiveTestManager(t *testing.T, action config.Action) (*Manager, config.ActionID) {
 	t.Helper()
 	manager := NewManager(&config.Config{
 		Project:  "Interactive",
-		Services: map[string]config.Service{"app": {Command: "sleep 60", Actions: map[string]config.Action{"console": action}}},
+		Services: map[string]config.Service{"app": {Command: testutil.Script(t, "sleep", "60s"), Actions: map[string]config.Action{"console": action}}},
 	})
 	t.Cleanup(func() { manager.Shutdown() })
 	return manager, config.ActionID{OwnerKind: config.ActionOwnerService, Owner: "app", Name: "console"}
@@ -23,7 +25,7 @@ func interactiveTestManager(t *testing.T, action config.Action) (*Manager, confi
 
 func TestPrepareInteractiveTracksSuccessfulRun(t *testing.T) {
 	manager, id := interactiveTestManager(t, config.Action{
-		Command: "exit 0", Shell: "/bin/sh", Interactive: boolPointer(true),
+		Command: "exit 0", Interactive: boolPointer(true),
 	})
 
 	command, finish, err := manager.PrepareInteractiveAction(id)
@@ -55,7 +57,7 @@ func TestPrepareInteractiveTracksSuccessfulRun(t *testing.T) {
 
 func TestPrepareInteractiveRecordsFailureExitCode(t *testing.T) {
 	manager, id := interactiveTestManager(t, config.Action{
-		Command: "exit 3", Shell: "/bin/sh", Interactive: boolPointer(true),
+		Command: "exit 3", Interactive: boolPointer(true),
 	})
 	command, finish, err := manager.PrepareInteractiveAction(id)
 	if err != nil {
@@ -72,7 +74,7 @@ func TestPrepareInteractiveRecordsFailureExitCode(t *testing.T) {
 
 func TestPrepareInteractiveSerializesPerOwnerAndReleases(t *testing.T) {
 	manager, id := interactiveTestManager(t, config.Action{
-		Command: "exit 0", Shell: "/bin/sh", Interactive: boolPointer(true),
+		Command: "exit 0", Interactive: boolPointer(true),
 	})
 	command, finish, err := manager.PrepareInteractiveAction(id)
 	if err != nil {
@@ -95,7 +97,7 @@ func TestShutdownDoesNotWaitForAnUnfinishedHandoff(t *testing.T) {
 	// Only the caller holding the terminal can observe an interactive command
 	// finishing, so shutdown must cancel it rather than wait for it.
 	manager, id := interactiveTestManager(t, config.Action{
-		Command: "sleep 60", Shell: "/bin/sh", Interactive: boolPointer(true),
+		Command: testutil.Script(t, "sleep", "60s"), Interactive: boolPointer(true),
 	})
 	command, _, err := manager.PrepareInteractiveAction(id)
 	if err != nil {
@@ -118,7 +120,7 @@ func TestShutdownDoesNotWaitForAnUnfinishedHandoff(t *testing.T) {
 }
 
 func TestPrepareInteractiveRejectsCapturedActions(t *testing.T) {
-	manager, id := interactiveTestManager(t, config.Action{Command: "true", Shell: "/bin/sh"})
+	manager, id := interactiveTestManager(t, config.Action{Command: "exit 0"})
 	if _, _, err := manager.PrepareInteractiveAction(id); err == nil {
 		t.Fatal("a captured action must not be prepared for terminal handoff")
 	}
@@ -130,7 +132,7 @@ func TestPrepareInteractiveRejectsCapturedActions(t *testing.T) {
 
 func TestAcquireInteractiveTracksSuccessfulRunWithoutOwningTheCommand(t *testing.T) {
 	manager, id := interactiveTestManager(t, config.Action{
-		Command: "exit 0", Shell: "/bin/sh", Interactive: boolPointer(true),
+		Command: "exit 0", Interactive: boolPointer(true),
 	})
 
 	action, lease, err := manager.AcquireInteractiveAction(id)
@@ -169,7 +171,7 @@ func TestAcquireInteractiveTracksSuccessfulRunWithoutOwningTheCommand(t *testing
 
 func TestCompleteInteractiveRecordsFailureExitCode(t *testing.T) {
 	manager, id := interactiveTestManager(t, config.Action{
-		Command: "exit 3", Shell: "/bin/sh", Interactive: boolPointer(true),
+		Command: "exit 3", Interactive: boolPointer(true),
 	})
 	_, lease, err := manager.AcquireInteractiveAction(id)
 	if err != nil {
@@ -189,7 +191,7 @@ func TestCompleteInteractiveRecordsFailureExitCode(t *testing.T) {
 
 func TestCompleteInteractiveRejectsAMismatchedOrUnknownLease(t *testing.T) {
 	manager, id := interactiveTestManager(t, config.Action{
-		Command: "exit 0", Shell: "/bin/sh", Interactive: boolPointer(true),
+		Command: "exit 0", Interactive: boolPointer(true),
 	})
 	if _, err := manager.CompleteInteractiveAction(id, "not-a-real-lease", 0, 0, nil); err == nil {
 		t.Fatal("completing an unknown lease must fail")
@@ -209,7 +211,7 @@ func TestCompleteInteractiveRejectsAMismatchedOrUnknownLease(t *testing.T) {
 
 func TestAcquireInteractiveSerializesPerOwner(t *testing.T) {
 	manager, id := interactiveTestManager(t, config.Action{
-		Command: "exit 0", Shell: "/bin/sh", Interactive: boolPointer(true),
+		Command: "exit 0", Interactive: boolPointer(true),
 	})
 	_, lease, err := manager.AcquireInteractiveAction(id)
 	if err != nil {
@@ -230,7 +232,7 @@ func TestAcquireInteractiveSerializesPerOwner(t *testing.T) {
 func TestInteractiveCommandCarriesExecutionContext(t *testing.T) {
 	directory := t.TempDir()
 	command := interactiveCommand(config.Action{
-		Command: "true", Shell: "/bin/sh", Dir: directory, Env: map[string]string{"KRANZ_EXAMPLE": "yes"},
+		Command: "exit 0", Dir: directory, Env: map[string]string{"KRANZ_EXAMPLE": "yes"},
 	})
 	if command.Dir != directory {
 		t.Fatalf("command dir = %q, want %q", command.Dir, directory)

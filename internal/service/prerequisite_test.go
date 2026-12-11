@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/kranz-org/kranz/internal/config"
+
+	"github.com/kranz-org/kranz/internal/testutil"
 )
 
 // countingPrerequisite builds a project whose prerequisite appends one line to
@@ -23,9 +25,9 @@ func countingPrerequisite(t *testing.T, run config.PrerequisiteRun) (*Manager, s
 		Project: "Prerequisites",
 		Services: map[string]config.Service{
 			"app": {
-				Command: "sleep 60",
+				Command: testutil.Script(t, "sleep", "60s"),
 				Actions: map[string]config.Action{
-					"prepare": {Command: "echo run >> " + counter, Dir: directory, Shell: "/bin/sh"},
+					"prepare": {Command: testutil.Script(t, "append", counter, "run\n"), Dir: directory},
 				},
 				BeforeStart: []config.Prerequisite{{Action: "prepare", Run: run}},
 			},
@@ -97,9 +99,9 @@ func TestFailedPrerequisiteLeavesServiceStopped(t *testing.T) {
 		Project: "Prerequisites",
 		Services: map[string]config.Service{
 			"app": {
-				Command: "sleep 60",
+				Command: testutil.Script(t, "sleep", "60s"),
 				Actions: map[string]config.Action{
-					"prepare": {Command: "exit 7", Shell: "/bin/sh"},
+					"prepare": {Command: "exit 7"},
 				},
 				BeforeStart: []config.Prerequisite{{Action: "prepare"}},
 			},
@@ -134,12 +136,12 @@ func TestGroupPrerequisiteSharedByServicesRunsOnce(t *testing.T) {
 			"infra": {Actions: map[string]config.Action{
 				// The sleep widens the window in which both services are inside the
 				// same prerequisite, so a second execution would be observable.
-				"up": {Command: "sleep 0.2 && echo run >> " + counter, Dir: directory, Shell: "/bin/sh"},
+				"up": {Command: testutil.Sequence(t, []string{"sleep", "200ms"}, []string{"append", counter, "run\n"}), Dir: directory},
 			}},
 		},
 		Services: map[string]config.Service{
-			"api": {Command: "sleep 60", BeforeStart: []config.Prerequisite{{Group: "infra", Action: "up"}}},
-			"web": {Command: "sleep 60", BeforeStart: []config.Prerequisite{{Group: "infra", Action: "up"}}},
+			"api": {Command: testutil.Script(t, "sleep", "60s"), BeforeStart: []config.Prerequisite{{Group: "infra", Action: "up"}}},
+			"web": {Command: testutil.Script(t, "sleep", "60s"), BeforeStart: []config.Prerequisite{{Group: "infra", Action: "up"}}},
 		},
 	})
 	defer manager.Shutdown()
@@ -168,17 +170,16 @@ func TestPrerequisiteRunsAfterDependenciesAreReady(t *testing.T) {
 			// appended to the order file, so "ready" and the recorded side
 			// effect cannot be observed out of order.
 			"database": {
-				Command:      "sleep 0.5 && echo database >> " + order + " && echo ready && sleep 60",
+				Command:      testutil.Sequence(t, []string{"sleep", "500ms"}, []string{"append", order, "database\n"}, []string{"echo", "ready"}, []string{"sleep", "60s"}),
 				Dir:          directory,
-				Shell:        "/bin/sh",
 				ReadyLogLine: "ready",
 			},
 			"api": {
-				Command:              "sleep 60",
+				Command:              testutil.Script(t, "sleep", "60s"),
 				DependsOn:            []string{"database"},
 				DependencyConditions: map[string]config.DependencyConfig{"database": {Condition: config.DependencyLogReady}},
 				Actions: map[string]config.Action{
-					"migrate": {Command: "echo migrate >> " + order, Dir: directory, Shell: "/bin/sh"},
+					"migrate": {Command: testutil.Script(t, "append", order, "migrate\n"), Dir: directory},
 				},
 				BeforeStart: []config.Prerequisite{{Action: "migrate"}},
 			},
@@ -218,10 +219,10 @@ func TestReloadForgetsSatisfiedPrerequisiteWhenCommandChanges(t *testing.T) {
 		Project: "Prerequisites",
 		Services: map[string]config.Service{
 			"app": {
-				Command: "sleep 60",
+				Command: testutil.Script(t, "sleep", "60s"),
 				Actions: map[string]config.Action{
 					// A different command has not been satisfied by the previous run.
-					"prepare": {Command: "echo changed >> " + counter, Shell: "/bin/sh"},
+					"prepare": {Command: testutil.Script(t, "append", counter, "changed\n")},
 				},
 				BeforeStart: []config.Prerequisite{{Action: "prepare"}},
 			},
@@ -245,10 +246,7 @@ func parameterizedPrerequisites(t *testing.T, first, second map[string]any) (*Ma
 	t.Helper()
 	directory := t.TempDir()
 	counter := filepath.Join(directory, "runs")
-	script := filepath.Join(directory, "record.sh")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\nsleep 0.2\nprintf '%s\\n' \"$1\" >> "+counter+"\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	argv := append(testutil.Argv(t, "append-arg", counter), "{{env}}")
 	manager := NewManager(&config.Config{
 		Project: "Prerequisites",
 		ActionGroups: map[string]config.ActionGroup{
@@ -256,14 +254,14 @@ func parameterizedPrerequisites(t *testing.T, first, second map[string]any) (*Ma
 				"up": {
 					Params:     map[string]config.ActionParam{"env": {Type: "select", Options: config.ActionParamOptions{{Value: "dev"}, {Value: "prod"}}, Required: true}},
 					ParamOrder: []string{"env"},
-					Argv:       config.ArgvList{script, "{{env}}"},
+					Argv:       config.ArgvList(argv),
 					Dir:        directory,
 				},
 			}},
 		},
 		Services: map[string]config.Service{
-			"api": {Command: "sleep 60", BeforeStart: []config.Prerequisite{{Group: "infra", Action: "up", Params: first}}},
-			"web": {Command: "sleep 60", BeforeStart: []config.Prerequisite{{Group: "infra", Action: "up", Params: second}}},
+			"api": {Command: testutil.Script(t, "sleep", "60s"), BeforeStart: []config.Prerequisite{{Group: "infra", Action: "up", Params: first}}},
+			"web": {Command: testutil.Script(t, "sleep", "60s"), BeforeStart: []config.Prerequisite{{Group: "infra", Action: "up", Params: second}}},
 		},
 	})
 	t.Cleanup(func() { manager.Shutdown() })

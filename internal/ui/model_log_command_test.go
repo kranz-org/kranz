@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/kranz-org/kranz/internal/app"
 	"github.com/kranz-org/kranz/internal/config"
 	"github.com/kranz-org/kranz/internal/logcommand"
+	"github.com/kranz-org/kranz/internal/testutil"
 )
 
 func finishLogCommands(t *testing.T, m *Model) {
@@ -25,7 +27,7 @@ func finishLogCommands(t *testing.T, m *Model) {
 		}
 		select {
 		case <-view.process.Done:
-		case <-time.After(3 * time.Second):
+		case <-time.After(8 * time.Second):
 			t.Fatal("log command did not finish")
 		}
 		m.handleLogCommandChanged(logCommandChangedMsg{logPanelSlot(slot), view, view.process.Snapshot()})
@@ -36,7 +38,7 @@ func waitForLogOutput(t *testing.T, m *Model, want string) {
 	t.Helper()
 	m.syncLogCommands()
 	view := m.logCommands[logSlotMain]
-	deadline := time.After(3 * time.Second)
+	deadline := time.After(8 * time.Second)
 	for {
 		output := view.process.Snapshot()
 		m.handleLogCommandChanged(logCommandChangedMsg{logSlotMain, view, output})
@@ -57,7 +59,7 @@ func waitForLogOutput(t *testing.T, m *Model, want string) {
 func TestLogCommandSelectsRunsBeforeTransformingAndSearchesTheResult(t *testing.T) {
 	m := newTestModel()
 	defer m.Shutdown()
-	m.cfg.UI.Logs = &config.LogCommandConfig{Command: `tr '[:lower:]' '[:upper:]'`}
+	m.cfg.UI.Logs = &config.LogCommandConfig{Command: testutil.Script(t, "filter", "upper")}
 	m.width, m.height, m.ready = 110, 26, true
 	finishTestServiceRun(t, m, "api", 1, "first failure")
 	finishTestServiceRun(t, m, "api", 0, "second result")
@@ -106,7 +108,7 @@ func TestLogCommandSelectsRunsBeforeTransformingAndSearchesTheResult(t *testing.
 func TestLogCommandsIsolatePinnedWindowsAndRejectStaleResults(t *testing.T) {
 	m := newTestModel()
 	defer m.Shutdown()
-	m.cfg.UI.Logs = &config.LogCommandConfig{Command: `tr '[:lower:]' '[:upper:]'`}
+	m.cfg.UI.Logs = &config.LogCommandConfig{Command: testutil.Script(t, "filter", "upper")}
 	finishTestServiceRun(t, m, "api", 0, "first")
 	finishTestServiceRun(t, m, "api", 0, "second")
 	m.refreshServices()
@@ -139,7 +141,7 @@ func TestLogCommandsIsolatePinnedWindowsAndRejectStaleResults(t *testing.T) {
 func TestGlobalRunSwitchRebuildsOnlyTheFocusedProcessor(t *testing.T) {
 	m := newTestModel()
 	defer m.Shutdown()
-	m.cfg.UI.Logs = &config.LogCommandConfig{Command: `tr '[:lower:]' '[:upper:]'`}
+	m.cfg.UI.Logs = &config.LogCommandConfig{Command: testutil.Script(t, "filter", "upper")}
 	finishTestServiceRun(t, m, "api", 0, "older")
 	finishTestServiceRun(t, m, "api", 0, "newer")
 	m.refreshServices()
@@ -171,7 +173,7 @@ func TestGlobalRunSwitchRebuildsOnlyTheFocusedProcessor(t *testing.T) {
 func TestLiveColorCommandKeepsBrowsePauseAndMetadata(t *testing.T) {
 	m := newTestModel()
 	defer m.Shutdown()
-	m.cfg.UI.Logs = &config.LogCommandConfig{Command: `while IFS= read -r line; do printf '\033[31m%s\033[0m\n' "$line"; done`, PreserveLines: true}
+	m.cfg.UI.Logs = &config.LogCommandConfig{Command: testutil.Script(t, "filter", "ansi"), PreserveLines: true}
 	m.width, m.height, m.ready = 100, 14, true
 	m.app.SetServiceStatusForTest("api", config.StatusStarting)
 	for i := range 30 {
@@ -181,7 +183,7 @@ func TestLiveColorCommandKeepsBrowsePauseAndMetadata(t *testing.T) {
 	waitForLogOutput(t, m, "record 29")
 	view := m.logCommands[logSlotMain]
 	first := m.mainLogEntries(app.ServiceRunTarget("api"))[0]
-	if first.Timestamp.IsZero() || !strings.Contains(first.Raw, "\x1b[31m") {
+	if first.Timestamp.IsZero() || !strings.Contains(first.Raw, "\x1b[32m") {
 		t.Fatal("color command lost capture metadata or ANSI styling")
 	}
 	m.panelFocus = panelLogs
@@ -216,8 +218,8 @@ func TestLiveColorCommandKeepsBrowsePauseAndMetadata(t *testing.T) {
 
 func TestLogCommandFailureAndContractViolationFallBackToOriginal(t *testing.T) {
 	for _, command := range []config.LogCommandConfig{
-		{Command: `printf 'partial\n'; printf 'failed' >&2; exit 3`},
-		{Command: `sed -n '1p'`, PreserveLines: true},
+		{Command: testutil.Script(t, "streams", "partial\n", "failed", "3")},
+		{Command: testutil.Script(t, "filter", "first"), PreserveLines: true},
 	} {
 		m := newTestModel()
 		m.cfg.UI.Logs = &command
@@ -233,7 +235,7 @@ func TestLogCommandFailureAndContractViolationFallBackToOriginal(t *testing.T) {
 
 func TestActionCommandCanExpandOutputWithoutMixingRuns(t *testing.T) {
 	id := config.ActionID{OwnerKind: config.ActionOwnerGroup, Owner: "reports", Name: "check"}
-	cfg := &config.Config{Project: "Sample", ActionGroups: map[string]config.ActionGroup{"reports": {Actions: map[string]config.Action{"check": {Command: "true"}}}}, UI: config.UIConfig{Logs: &config.LogCommandConfig{Command: `awk '{print toupper($0); print "detail"}'`}}}
+	cfg := &config.Config{Project: "Sample", ActionGroups: map[string]config.ActionGroup{"reports": {Actions: map[string]config.Action{"check": {Command: "true"}}}}, UI: config.UIConfig{Logs: &config.LogCommandConfig{Command: testutil.Script(t, "filter", "detail")}}}
 	m := NewModel(cfg, "test")
 	defer m.Shutdown()
 	m.focusedAction = &id
@@ -263,7 +265,7 @@ func TestActionCommandCanExpandOutputWithoutMixingRuns(t *testing.T) {
 func TestTerminalViewerReceivesFilteredRunSnapshotAndRestoresContext(t *testing.T) {
 	m := newTestModel()
 	defer m.Shutdown()
-	m.cfg.UI.Logs = &config.LogCommandConfig{Command: `cat "$KRANZ_LOG_FILE"`, Mode: config.LogCommandTerminal}
+	m.cfg.UI.Logs = &config.LogCommandConfig{Command: testutil.Script(t, "cat-env", "KRANZ_LOG_FILE"), Mode: config.LogCommandTerminal}
 	finishTestServiceRun(t, m, "api", 0, "old")
 	finishTestServiceRun(t, m, "api", 0, "keep\ndrop")
 	m.refreshServices()
@@ -285,7 +287,7 @@ func TestTerminalViewerReceivesFilteredRunSnapshotAndRestoresContext(t *testing.
 		}
 	}
 	info, err := os.Stat(snapshot)
-	if err != nil || info.Mode().Perm() != 0o600 {
+	if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
 		t.Fatal("viewer snapshot permissions are not private")
 	}
 	output, err := command.Output()
@@ -344,7 +346,8 @@ func TestTerminalHandoffPreservesTheOutputFile(t *testing.T) {
 	m := newTestModel()
 	defer m.Shutdown()
 	m.terminalOutput = NewTerminalOutput(NewTerminalOutput(file))
-	command := exec.Command("sh", "-c", "true")
+	argv := testutil.Argv(t, "exit", "0")
+	command := exec.Command(argv[0], argv[1:]...)
 	if m.execTerminalProcess(command, nil) == nil || command.Stdout != file {
 		t.Fatal("terminal descriptor was hidden behind a pipe writer")
 	}
@@ -382,7 +385,7 @@ func TestProcessedRetentionDoesNotLeaveAnEmptyPausedViewport(t *testing.T) {
 	m := newTestModel()
 	defer m.Shutdown()
 	m.width, m.height, m.ready = 100, 20, true
-	m.cfg.UI.Logs = &config.LogCommandConfig{Command: "cat"}
+	m.cfg.UI.Logs = &config.LogCommandConfig{Command: testutil.Script(t, "cat")}
 	appendTestLog(m, "api", "old output")
 	finishLogCommands(t, m)
 	view := m.logCommands[logSlotMain]
@@ -396,9 +399,11 @@ func TestProcessedRetentionDoesNotLeaveAnEmptyPausedViewport(t *testing.T) {
 func TestUnexecutedViewerSnapshotIsRemovedOnShutdown(t *testing.T) {
 	directory := t.TempDir()
 	t.Setenv("TMPDIR", directory)
+	t.Setenv("TMP", directory)
+	t.Setenv("TEMP", directory)
 	m := newTestModel()
 	defer m.Shutdown()
-	m.cfg.UI.Logs = &config.LogCommandConfig{Command: `less "$KRANZ_LOG_FILE"`, Mode: config.LogCommandTerminal}
+	m.cfg.UI.Logs = &config.LogCommandConfig{Command: testutil.Script(t, "cat-env", "KRANZ_LOG_FILE"), Mode: config.LogCommandTerminal}
 	appendTestLog(m, "api", "snapshot text")
 	if m.openLogViewer() == nil {
 		t.Fatal("viewer handoff was not prepared")

@@ -6,11 +6,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os/exec"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
+
+	"github.com/kranz-org/kranz/internal/shell"
 )
 
 const (
@@ -51,7 +51,7 @@ type Process struct {
 	pending  []byte
 	bytes    int
 	first    uint64
-	group    int
+	group    processGroup
 	finished bool
 	err      error
 }
@@ -80,9 +80,7 @@ func (p *Process) Send(text string, final bool) bool {
 func (p *Process) Cancel() {
 	p.cancel()
 	p.mu.Lock()
-	if p.group > 0 {
-		_ = syscall.Kill(-p.group, syscall.SIGKILL)
-	}
+	p.group.kill()
 	p.mu.Unlock()
 }
 
@@ -112,34 +110,28 @@ func (p *Process) fail(err error) {
 func (p *Process) run(options Options) {
 	defer close(p.Done)
 	defer p.cancel()
-	shell := options.Shell
-	if shell == "" {
-		shell = "/bin/sh"
+	shellName := options.Shell
+	if shellName == "" {
+		shellName = shell.DefaultLogShell()
 	}
-	command := exec.CommandContext(p.ctx, shell, "-c", options.Command)
+	command := shell.CommandContext(p.ctx, shellName, options.Command)
 	command.Dir, command.Env = options.Directory, options.Environment
-	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	command.Cancel = func() error {
-		err := syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
-		if errors.Is(err, syscall.ESRCH) {
-			return nil
-		}
-		return err
-	}
+
 	command.WaitDelay = time.Second
 	var stderr cappedBuffer
 	command.Stdout, command.Stderr = p, &stderr
 	stdin, err := command.StdinPipe()
+	var group processGroup
 	if err == nil {
-		err = command.Start()
+		group, err = startProcessGroup(command)
 	}
 	if err == nil {
 		p.mu.Lock()
-		p.group = command.Process.Pid
-		p.mu.Unlock()
+		p.group = group
 		if p.ctx.Err() != nil {
-			_ = syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
+			p.group.kill()
 		}
+		p.mu.Unlock()
 		writerDone := make(chan struct{})
 		go func() {
 			defer close(writerDone)
@@ -170,8 +162,8 @@ func (p *Process) run(options Options) {
 		// A shell can exit before children that inherited its output pipes.
 		// The presentation owns that whole group, including on a successful exit.
 		p.mu.Lock()
-		_ = syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
-		p.group = 0
+		p.group.close()
+		p.group = processGroup{}
 		p.mu.Unlock()
 		p.cancel()
 		<-writerDone
@@ -214,7 +206,7 @@ func (p *Process) Write(data []byte) (int, error) {
 		if end < 0 {
 			break
 		}
-		p.appendLine(strings.TrimSuffix(string(p.pending), "\r"))
+		p.appendLine(string(p.pending))
 		p.pending = p.pending[:0]
 		rest = rest[end+1:]
 	}
@@ -224,6 +216,7 @@ func (p *Process) Write(data []byte) (int, error) {
 }
 
 func (p *Process) appendLine(line string) {
+	line = strings.TrimSuffix(line, "\r")
 	p.lines = append(p.lines, line)
 	p.bytes += len(line) + 1
 	for len(p.lines) > MaxOutputLines || p.bytes > MaxOutputBytes {

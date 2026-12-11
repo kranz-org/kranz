@@ -56,7 +56,7 @@ func writeMCPProjectWithService(t *testing.T, service string) (kranzcli.GlobalOp
 	// t.TempDir names are only unique inside one test, and a runtime name is
 	// unique across the machine.
 	name := fmt.Sprintf("mcp-test-%d-%d", os.Getpid(), mcpProjectCounter.Add(1))
-	document := "project: " + name + "\nservices:\n  " + service + ":\n    command: sleep 60\n"
+	document := "project: " + name + "\nservices:\n  " + service + ":\n    command: " + yamlTestCommand(t, "sleep", "60s") + "\n"
 	if err := os.WriteFile(filepath.Join(directory, "kranz.yaml"), []byte(document), 0o600); err != nil {
 		t.Fatal(err)
 	}

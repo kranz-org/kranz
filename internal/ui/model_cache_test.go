@@ -9,6 +9,7 @@ import (
 	"github.com/kranz-org/kranz/internal/app"
 	"github.com/kranz-org/kranz/internal/config"
 	kranzruntime "github.com/kranz-org/kranz/internal/runtime"
+	"github.com/kranz-org/kranz/internal/testutil"
 )
 
 type oversizedLogAPI struct {
@@ -103,7 +104,7 @@ func TestViewUsesCachedServiceLogsWithoutRuntimeReads(t *testing.T) {
 func TestActionLogCacheFetchesOnlyCursorDelta(t *testing.T) {
 	id := config.ActionID{OwnerKind: config.ActionOwnerGroup, Owner: "tools", Name: "report"}
 	cfg := &config.Config{Project: "Cache Test", ActionGroups: map[string]config.ActionGroup{
-		"tools": {Actions: map[string]config.Action{"report": {Command: "printf first", Shell: "/bin/sh"}}},
+		"tools": {Actions: map[string]config.Action{"report": {Command: testutil.Script(t, "echo", "first")}}},
 	}}
 	local := app.NewLocal(cfg, nil, app.Options{})
 	if _, err := local.RunAction(context.Background(), id); err != nil {
@@ -138,7 +139,7 @@ func TestLogCacheDropsStreamsClearedByAnotherClient(t *testing.T) {
 		Project:  "Cache Test",
 		Services: map[string]config.Service{"web": {Command: "true", Dir: ".", Shell: "/bin/sh"}},
 		ActionGroups: map[string]config.ActionGroup{
-			"tools": {Actions: map[string]config.Action{"report": {Command: "printf first", Shell: "/bin/sh"}}},
+			"tools": {Actions: map[string]config.Action{"report": {Command: testutil.Script(t, "echo", "first")}}},
 		},
 	}
 	local := app.NewLocal(cfg, nil, app.Options{})
@@ -176,7 +177,7 @@ func TestLogCacheDropsStreamsClearedByAnotherClient(t *testing.T) {
 func TestLogCacheReconcilesRunDeletedByAnotherClient(t *testing.T) {
 	id := config.ActionID{OwnerKind: config.ActionOwnerGroup, Owner: "tools", Name: "report"}
 	cfg := &config.Config{Project: "Cache Test", ActionGroups: map[string]config.ActionGroup{
-		"tools": {Actions: map[string]config.Action{"report": {Command: "printf output", Shell: "/bin/sh"}}},
+		"tools": {Actions: map[string]config.Action{"report": {Command: testutil.Script(t, "echo", "output")}}},
 	}}
 	local := app.NewLocal(cfg, nil, app.Options{})
 	for range 3 {
@@ -209,7 +210,7 @@ func TestLogCacheReconcilesRunDeletedByAnotherClient(t *testing.T) {
 func TestActionLogCachePreservesBlankCapturedLine(t *testing.T) {
 	id := config.ActionID{OwnerKind: config.ActionOwnerGroup, Owner: "tools", Name: "report"}
 	cfg := &config.Config{Project: "Cache Test", ActionGroups: map[string]config.ActionGroup{
-		"tools": {Actions: map[string]config.Action{"report": {Command: "printf 'first\\n\\nthird\\n'", Shell: "/bin/sh"}}},
+		"tools": {Actions: map[string]config.Action{"report": {Command: testutil.Script(t, "stdout", "first\n\nthird\n")}}},
 	}}
 	local := app.NewLocal(cfg, nil, app.Options{})
 	if _, err := local.RunAction(context.Background(), id); err != nil {
