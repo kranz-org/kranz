@@ -40,7 +40,7 @@ exported for a shell that works with one runtime repeatedly:
 | --- | --- |
 | `KRANZ_PROJECT` | `-p`, accepting a runtime name, ID, or unique ID prefix |
 | `KRANZ_DIRECTORY` | `-C` |
-| `KRANZ_CONFIG` | One or more `-f` paths separated by the operating system's path-list separator (`:` on macOS and Linux) |
+| `KRANZ_CONFIG` | One or more `-f` paths separated by the operating system's path-list separator (`:` on macOS and Linux, `;` on Windows) |
 | `KRANZ_OVERRIDE` | One or more `--override` paths separated by the operating system's path-list separator |
 
 Explicit command-line options win over environment defaults. If any `-f` or
@@ -526,7 +526,8 @@ kranz completion zsh  > "${fpath[1]}/_kranz"
 kranz completion fish > ~/.config/fish/completions/kranz.fish
 ```
 
-The Linux packages install these already.
+The Linux packages install these already. For PowerShell 7, see
+[Shell completion](../guide/installation#shell-completion).
 
 The scripts are generated from the same command tree as `--help`, so they offer
 what the binary actually has: commands, the subcommands of a group, and the
@@ -634,9 +635,10 @@ Composition and override rules are listed in the
 
 ## Signals
 
-`SIGINT`, `SIGTERM`, and `SIGHUP` begin an orderly shutdown: attached clients
-close, then every process group the runtime owns is stopped synchronously.
-Detached resources follow their [`stop_on_exit`](./configuration#stop-on-exit)
+On macOS and Linux, `SIGINT`, `SIGTERM`, and `SIGHUP` begin an orderly
+shutdown. On Windows, use `kranz down` to shut down a background runtime
+from another terminal. During shutdown, attached clients close and the
+runtime stops the process trees it owns. Detached resources follow their [`stop_on_exit`](./configuration#stop-on-exit)
 setting.
 
 ## Files Kranz reads and writes
@@ -648,9 +650,11 @@ setting.
 | `.env` beside each configuration file | Environment for that file's services, if present |
 | `.env` beside each override layer | `${VAR}` expansion in that layer, if present |
 | Every file named in `env_files` | Environment |
-| `$XDG_RUNTIME_DIR` or the user's temporary directory | Runtime registry, locks, and sockets |
+| `$XDG_RUNTIME_DIR` or the user's temporary directory (macOS and Linux) | Runtime registry, locks, and sockets |
+| Local application-data directory (Windows) | Private runtime registry and locks. Local clients connect over a named pipe. |
 | `$XDG_CONFIG_HOME/kranz/settings.yaml` (Linux) | Personal appearance |
 | `~/Library/Application Support/kranz/settings.yaml` (macOS) | Personal appearance |
+| `%APPDATA%\kranz\settings.yaml` (Windows) | Personal appearance |
 
 Runtime state belongs to the invoking user. Kranz never manages another user's
 runtime and starts no system-wide daemon.

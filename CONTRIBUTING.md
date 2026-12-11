@@ -69,7 +69,7 @@ complete public-repository setup and recovery procedure lives in
 git push origin v0.1.0
 ```
 
-The tag starts the GitHub release workflow. It verifies the source, builds reproducible Darwin/Linux archives, publishes checksums and provenance, generates `kranz.rb`, and optionally updates a Homebrew tap.
+The tag starts the GitHub release workflow. It verifies the source, builds reproducible macOS, Linux, and Windows archives, publishes checksums and provenance, generates `kranz.rb`, and optionally updates a Homebrew tap.
 
 To enable automatic tap updates after the project is public, create a `homebrew-tap` repository and configure:
 

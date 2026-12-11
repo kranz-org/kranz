@@ -19,9 +19,10 @@ Press `Ctrl+T` to open the live picker.
 | Project | `ui:` in `kranz.yaml` | A look shared with everyone on the project |
 | Personal | your user settings file | Your own preference across all projects |
 
-The personal file lives at `$XDG_CONFIG_HOME/kranz/settings.yaml` on Linux and
-`~/Library/Application Support/kranz/settings.yaml` on macOS. Personal settings
-apply to projects that do not pin their own.
+The personal file lives at `$XDG_CONFIG_HOME/kranz/settings.yaml` on Linux,
+`~/Library/Application Support/kranz/settings.yaml` on macOS, and
+`%APPDATA%\kranz\settings.yaml` on Windows. Personal settings apply to projects
+that do not pin their own.
 
 Both saves are explicit: the picker shows the exact destination path and a
 summary of what will be written, and nothing is saved until you confirm.

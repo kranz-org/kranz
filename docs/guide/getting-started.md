@@ -1,16 +1,20 @@
 # Five-minute quickstart
 
 This walkthrough starts two harmless local processes and shows the main Kranz
-workflow. You need macOS or Linux, Python 3, and a terminal. No Docker, YAML, or
-existing project is required.
+workflow. You need Python 3 and a terminal on macOS, Linux, or Windows. No
+Docker, YAML, or existing project is required.
 
 ## Install
+
+[Choose the build for your operating system and architecture](./installation#supported-platforms).
+If you use the Windows ZIP, add its extracted directory to your user `Path`.
+On macOS or Linux, you can install with Homebrew:
 
 ```bash
 brew install kranz-org/tap/kranz
 ```
 
-Or install with Go 1.26 or newer:
+For a Go installation, use Go 1.26 or newer:
 
 ```bash
 go install github.com/kranz-org/kranz/cmd/kranz@latest
@@ -23,7 +27,8 @@ mkdir kranz-hello
 cd kranz-hello
 ```
 
-Create a file named `Procfile` with these two lines:
+Create a plain-text file named `Procfile` with no extension. On macOS or Linux,
+use these two lines:
 
 ```text
 web: python3 -u -m http.server 8000 --bind 127.0.0.1
@@ -31,7 +36,17 @@ worker: while true; do date; sleep 2; done
 ```
 
 The first command serves the directory over HTTP. The second prints a heartbeat
-every two seconds. Both keep running until stopped.
+every two seconds.
+
+On Windows, use two Python HTTP servers:
+
+```text
+web: python -u -m http.server 8000 --bind 127.0.0.1
+worker: python -u -m http.server 8001 --bind 127.0.0.1
+```
+
+If your installation exposes Python 3 through the `py` launcher, use `py -3`
+in place of `python`. Both services keep running until stopped.
 
 ## 2. Open Kranz
 
@@ -57,7 +72,7 @@ Try this sequence:
 2. Press `s` to start the selection.
 3. Use `↑` and `↓` to focus `web` or `worker`.
 4. Press `2` to focus Details. For `web`, Kranz discovers port `8000` from the
-   process group even though Procfile has no port syntax.
+   service's processes even though Procfile has no port syntax.
 5. Press `3` to focus Logs and watch each service separately.
 6. Open [http://127.0.0.1:8000](http://127.0.0.1:8000) in a browser.
 
@@ -67,7 +82,7 @@ dot means stopped; yellow means a start, stop, or dependency wait is in flight.
 ## 4. Stop safely
 
 Return to panel `1`, keep both services selected, and press `s`. Kranz asks for
-confirmation before every stop. Confirm it and watch both process groups exit.
+confirmation before every stop. Confirm it and watch both services exit.
 
 Press `q` to leave. If services are still running, choose `Enter` or `y` to
 stop the runtime, `d` to detach while keeping it running, `c` to stop it and
