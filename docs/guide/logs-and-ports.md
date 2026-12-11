@@ -115,7 +115,9 @@ services:
 ```
 
 The command runs in the active runtime's project directory and inherits the
-TUI's environment. `shell` selects a shell executable (default `/bin/sh`).
+TUI's environment. `shell` selects the executable. It defaults to `/bin/sh`
+on macOS and Linux and to the [native shell](../reference/configuration#dir-shell)
+on Windows.
 `KRANZ_LOG_TARGET`, `KRANZ_LOG_SCOPE`, and `KRANZ_LOG_RUN` describe the selected
 history; `KRANZ_LOG_RUN` is zero for a combined view. In project YAML, write `$$` for a dollar sign that should reach the
 shell; project configuration expands environment variables while loading.
@@ -225,7 +227,7 @@ fresh ownership check.
 ## Runtime discovery
 
 Without `ports`, discovery defaults on. Kranz scans listeners owned by the
-service process group, including child processes. With declared ports,
+service's processes, including child processes. With declared ports,
 discovery defaults off unless `detect_ports: true` is set.
 
 ```yaml
@@ -237,7 +239,8 @@ services:
 ```
 
 Details distinguishes `declared`, `detected`, and `declared · listening`.
-Discovery uses `lsof` on macOS and `ss` on Linux.
+Discovery uses `lsof` on macOS, `ss` on Linux, and the native TCP listener
+table on Windows.
 
 ## Dynamic health targets
 

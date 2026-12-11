@@ -14,6 +14,9 @@ hero:
       text: Get started
       link: /guide/getting-started
     - theme: alt
+      text: Installation
+      link: /guide/installation
+    - theme: alt
       text: Configuration
       link: /guide/configuration
     - theme: alt
@@ -62,8 +65,9 @@ an explicit shutdown stops what the runtime owns. Kranz is not a container
 runtime, deployment platform, global daemon, or machine-wide control plane.
 
 ::: tip New here?
-Start with [What is Kranz?](./guide/what-is-kranz), then follow the
-[five-minute quickstart](./guide/getting-started). No YAML is required.
+Kranz runs on macOS, Linux, and Windows, with x86-64 and ARM64 builds for
+each. [Choose a build for your system](./guide/installation#supported-platforms),
+then follow the [five-minute quickstart](./guide/getting-started).
 :::
 
 ## Pick the path that matches your project

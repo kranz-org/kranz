@@ -209,7 +209,7 @@ deletes a completed run after confirmation; active runs cannot be deleted.
 | `Shift+P` | Open resource details for the focused service. Press `Esc` to close directly. |
 | `Ctrl+T` | Theme and appearance picker |
 | `Ctrl+L` | Apply detected configuration changes and reload terminal appearance |
-| `Ctrl+O` | Hand terminal to a shell; press again to return |
+| `Ctrl+O` | Hand the terminal to a shell. On Windows, type `exit` to return. On macOS and Linux, press `Ctrl+O` again or exit the shell. |
 | `m` | Open the configuration map |
 | `p` | Switch to another local Kranz runtime |
 | `?` | Help |

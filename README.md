@@ -83,7 +83,11 @@ copy of the skill synchronized with this source when updating it.
 
 ## Quick start
 
-Install on macOS or Linux:
+Kranz runs on macOS, Linux, and Windows. All three have native x86-64 and
+ARM64 builds. The [installation guide](./docs/guide/installation.md#supported-platforms)
+lists the archives and packages for each system.
+
+On macOS or Linux, install with Homebrew:
 
 ```bash
 brew install kranz-org/tap/kranz
@@ -95,7 +99,8 @@ Or with Go 1.26 or newer:
 go install github.com/kranz-org/kranz/cmd/kranz@latest
 ```
 
-Create a `Procfile`:
+Create a `Procfile`. On Windows, use the commands in the
+[quickstart](./docs/guide/getting-started.md). On macOS or Linux:
 
 ```text
 web: python3 -u -m http.server 8000 --bind 127.0.0.1
@@ -168,6 +173,7 @@ for every command, option, output contract, and exit code.
 
 ## Documentation
 
+- [Installation](https://kranz-org.github.io/kranz/guide/installation)
 - [Getting started](https://kranz-org.github.io/kranz/guide/getting-started)
 - [TUI · Terminal interface](https://kranz-org.github.io/kranz/guide/tui)
 - [CLI · Command line](https://kranz-org.github.io/kranz/guide/cli-workflow)

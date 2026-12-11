@@ -88,7 +88,7 @@ Only these four fields exist; `defaults` cannot set commands, probes, or ports.
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `dir` | string | config file directory | Working directory for commands |
-| `shell` | string | `/bin/bash` | Shell used to run commands |
+| `shell` | string | [Platform default](#dir-shell) | Shell used to run commands |
 | `env` | map | `{}` | Environment variables |
 | `env_files` | string list | `[]` | Dotenv files, applied in order |
 
@@ -442,7 +442,7 @@ what shutdown will stop and what it will leave running.
 ### dir, shell
 
 **Type:** string · **Default:** `defaults.dir` (config file directory),
-`defaults.shell` (`/bin/bash`)
+`defaults.shell`
 
 ```yaml
 services:
@@ -454,6 +454,23 @@ services:
 Relative directories resolve against the configuration file. An omitted `dir`
 inherits `defaults.dir`, which is `.` beside that file if also omitted. Details
 shows the path relative to where Kranz is running.
+
+On macOS and Linux, the default service shell is `/bin/bash`. On Windows,
+Kranz tries `pwsh.exe` and `powershell.exe` in that order, then uses
+`%COMSPEC%` or `cmd.exe`. This lookup is independent of the terminal that
+launched Kranz. Set `defaults.shell` or a service's `shell` explicitly when
+its commands use a specific shell's syntax. For example:
+
+```yaml
+services:
+  api:
+    shell: cmd.exe
+    command: echo Starting API && python -u -m http.server 8000 --bind 127.0.0.1
+```
+
+This shell choice also applies to command actions and probes that inherit it.
+Install any tools the commands invoke and use paths and quoting appropriate to
+the chosen shell.
 
 ### env, env_files
 
@@ -691,12 +708,15 @@ shutdown:
   timeout: 10s
 ```
 
-After `timeout` expires the process group is killed, so a service that ignores
-SIGTERM still exits.
+On macOS and Linux, Kranz signals the process group by default and kills it
+after `timeout`. Use `parent_only: true` when the leader must handle graceful
+shutdown of its own children.
 
-By default the whole process group is signaled, so child processes do not
-survive their parent. Use `parent_only: true` only when a program manages its
-own children and must handle shutdown itself.
+On Windows, Kranz tries a console break when the service shares the runtime's
+console. Use `shutdown.command` for application-specific graceful shutdown.
+If processes are still running after `timeout`, Kranz terminates their Job
+Object. A Windows console break targets the group, so with
+`parent_only: true` Kranz skips that initial signal.
 
 ### actions
 
@@ -938,7 +958,7 @@ Each declaration replaces the complete command and its options together.
 | --- | --- | --- | --- |
 | `command` | string | disabled | Shell command with arguments or a pipeline |
 | `mode` | `stream` \| `terminal` | `stream` | Process logs in the panel or open a terminal viewer with `Ctrl+G` |
-| `shell` | string | `/bin/sh` | Shell executable used with `-c` |
+| `shell` | string | `/bin/sh` on macOS and Linux, [native shell](#dir-shell) on Windows | Shell executable used to run the command |
 | `preserve_lines` | bool | `false` | Verify unchanged text/order and preserve per-line capture metadata |
 
 Stream commands receive the selected raw history on stdin and emit their

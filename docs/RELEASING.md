@@ -8,9 +8,9 @@ workflow; generated binaries are never checked into the repository.
 
 1. Confirm that the public `kranz-org/kranz` repository uses `main` as its
    default branch and contains only reviewed release-ready history.
-2. Make `main` the default branch. Require the `Lint`, `Go ubuntu-latest`, and
-   `Go macos-latest` checks before merging, require pull requests, and prevent
-   force pushes and branch deletion.
+2. Make `main` the default branch. Wait for `Lint`, `Go ubuntu-latest`,
+   `Go macos-latest`, and `Go windows-latest` before merging. Require pull
+   requests and prevent force pushes and branch deletion.
 3. Enable private vulnerability reporting, Dependabot security updates, secret
    scanning, and push protection in the repository security settings.
 4. Allow GitHub Actions to create releases and attestations. Keep the workflow's
@@ -82,8 +82,9 @@ the only local and remote branch.
 
 ## Verify the published release
 
-The workflow must publish four Darwin/Linux archives, four Linux packages
-(`.deb` and `.rpm` for amd64 and arm64), `checksums.txt`, and `kranz.rb`. It
+The workflow must publish four macOS and Linux `.tar.gz` archives, two Windows
+ZIPs, four Linux packages (`.deb` and `.rpm` for amd64 and arm64),
+`checksums.txt`, and `kranz.rb`. It
 replaces generated commit notes with the matching version section from
 `CHANGELOG.md`, so squash merges cannot produce an empty release body. Verify
 the release before announcing it:
@@ -93,6 +94,7 @@ gh release view v0.17.0
 gh release download v0.17.0 \
   --pattern 'checksums.txt' \
   --pattern '*.tar.gz' \
+  --pattern '*.zip' \
   --pattern '*.deb' \
   --pattern '*.rpm'
 shasum -a 256 -c checksums.txt
