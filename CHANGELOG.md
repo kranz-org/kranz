@@ -9,8 +9,8 @@ All notable changes to Kranz are documented here. The project follows [Semantic 
 ### Added
 
 - Native Windows support with ZIP archives for x64 and ARM64. The Windows
-  build supports the TUI, CLI, local background runtimes, listener discovery,
-  and process and resource inspection.
+  build supports the TUI, CLI, and MCP server, as well as local background
+  runtimes, listener discovery, and process and resource inspection.
 - PowerShell tab completion via `kranz completion powershell`.
 - `Shift+D` selects the focused service and its direct and transitive
   dependents.
