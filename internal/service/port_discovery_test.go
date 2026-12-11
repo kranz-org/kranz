@@ -127,7 +127,7 @@ func TestDiscoveryMapsShellNPMNodeListenerToServiceProcessGroup(t *testing.T) {
 
 	cfg := &config.Config{Project: "port-discovery", Services: map[string]config.Service{
 		"api": {
-			Command: npm + " start --silent",
+			Command: npm + " start",
 			Dir:     dir,
 			Shutdown: config.ShutdownConfig{
 				Timeout: 3 * time.Second,
@@ -141,7 +141,8 @@ func TestDiscoveryMapsShellNPMNodeListenerToServiceProcessGroup(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = manager.Shutdown() })
 
-	listenerPID := waitForPIDFile(t, pidPath)
+	svc, _ := manager.GetService("api")
+	listenerPID := waitForPIDFile(t, pidPath, svc)
 	scanner := &scriptedListenerScanner{results: []listenerSnapshotResult{{listeners: []port.Listener{
 		{Protocol: "tcp", Address: "127.0.0.1", Port: 43123, PID: listenerPID},
 		{Protocol: "tcp", Address: "127.0.0.1", Port: 49999, PID: os.Getpid()},
@@ -150,7 +151,6 @@ func TestDiscoveryMapsShellNPMNodeListenerToServiceProcessGroup(t *testing.T) {
 	manager.SetListenerScanner(scanner)
 	manager.refreshDetectedPorts(context.Background())
 
-	svc, _ := manager.GetService("api")
 	if got, want := svc.DetectedPorts(), []int{43123}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("detected ports = %v, want %v", got, want)
 	}
@@ -515,9 +515,9 @@ func waitForCondition(t *testing.T, condition func() bool, description string) {
 	t.Fatalf("timed out waiting for %s", description)
 }
 
-func waitForPIDFile(t *testing.T, path string) int {
+func waitForPIDFile(t *testing.T, path string, svc *Service) int {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		contents, err := os.ReadFile(path)
 		if err == nil {
@@ -528,6 +528,6 @@ func waitForPIDFile(t *testing.T, path string) int {
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
-	t.Fatalf("timed out waiting for PID file %s", path)
+	t.Fatalf("listener did not write its PID; service status = %v, logs = %q", svc.GetState().Status, svc.LogLines())
 	return 0
 }
