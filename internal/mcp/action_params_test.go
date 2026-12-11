@@ -6,8 +6,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kranz-org/kranz/internal/actionparams"
 	"github.com/kranz-org/kranz/internal/app"
 	"github.com/kranz-org/kranz/internal/config"
+	"github.com/kranz-org/kranz/internal/testutil"
 )
 
 // parameterizedServer exposes one action whose values reach echo as separate
@@ -22,14 +24,19 @@ func parameterizedServer(t *testing.T) *Server {
 					"count": {Type: "number", Default: 1, Min: int64Pointer(1), Max: int64Pointer(10), Arg: "--count"},
 				},
 				ParamOrder: []string{"env", "count"},
-				Argv:       config.ArgvList{"/bin/echo", "{{env}}", "{{count}}"},
+				Argv:       config.ArgvList(append(testutil.Argv(t, "echo"), "{{env}}", "{{count}}")),
 			},
-			"plain": {Command: "exit 0", Shell: "/bin/sh"},
+			"plain": {Command: "exit 0"},
 		}, ActionOrder: []string{"seed", "plain"}},
 	}, ActionGroupOrder: []string{"infra"}}
 	local := app.NewLocal(cfg, nil, app.Options{SessionID: "session-params"})
 	t.Cleanup(func() { _ = local.Shutdown() })
 	return NewServerForRuntime(local, SessionIdentity{ID: "session-params", Name: "demo", Project: "demo", ProtocolVersion: 2}, bytes.NewReader(nil), &bytes.Buffer{}, &bytes.Buffer{})
+}
+
+func expectedParameterizedPreview(t *testing.T, args ...string) string {
+	t.Helper()
+	return mustJSON(t, actionparams.Preview(append(testutil.Argv(t, "echo"), args...)))
 }
 
 func int64Pointer(value int64) *int64 { return &value }
@@ -64,7 +71,7 @@ func TestActionRunAppliesTypedParameters(t *testing.T) {
 	}
 	payload, _ := json.Marshal(result.Data)
 	text := string(payload)
-	if !strings.Contains(text, `"command_preview":"/bin/echo --env dev --count 7"`) {
+	if !strings.Contains(text, `"command_preview":`+expectedParameterizedPreview(t, "--env", "dev", "--count", "7")) {
 		t.Fatalf("preview did not come from the executed vector: %s", text)
 	}
 	if !strings.Contains(text, `"params":{"count":7,"env":"dev"}`) {
@@ -128,7 +135,7 @@ func TestParameterValueDrivesConfirmationRoundTrip(t *testing.T) {
 		t.Fatalf("the confirmed invocation was refused: %#v", confirmed.Error)
 	}
 	payload, _ := json.Marshal(confirmed.Data)
-	if !strings.Contains(string(payload), `/bin/echo --env prod --count 1`) {
+	if !strings.Contains(string(payload), `"command_preview":`+expectedParameterizedPreview(t, "--env", "prod", "--count", "1")) {
 		t.Fatalf("the confirmed run did not execute what was confirmed: %s", payload)
 	}
 }
@@ -150,7 +157,7 @@ func TestPlanPreviewsAParameterizedInvocationWithoutRunningIt(t *testing.T) {
 		t.Fatalf("plan: %#v", result.Error)
 	}
 	payload, _ := json.Marshal(result.Data)
-	if !strings.Contains(string(payload), `"command_preview":"/bin/echo --env prod --count 3"`) {
+	if !strings.Contains(string(payload), `"command_preview":`+expectedParameterizedPreview(t, "--env", "prod", "--count", "3")) {
 		t.Fatalf("plan did not resolve the invocation: %s", payload)
 	}
 	if !strings.Contains(string(payload), `"requires_confirmation":true`) {

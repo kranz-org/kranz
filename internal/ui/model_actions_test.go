@@ -10,12 +10,13 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/kranz-org/kranz/internal/app"
 	"github.com/kranz-org/kranz/internal/config"
+	"github.com/kranz-org/kranz/internal/testutil"
 )
 
 func TestSConfirmsBeforeStoppingRunningAction(t *testing.T) {
 	model := NewModel(&config.Config{Project: "Stop", Services: map[string]config.Service{
 		"app": {Command: "run", Actions: map[string]config.Action{
-			"slow": {Command: "printf 'started\\n'; sleep 10", Shell: "/bin/sh", Dir: t.TempDir()},
+			"slow": {Command: testutil.Script(t, "stdout-sleep", "started\n", "10s"), Dir: t.TempDir()},
 		}},
 	}}, "test")
 	defer model.Shutdown()
@@ -46,7 +47,7 @@ func TestSConfirmsBeforeStoppingRunningAction(t *testing.T) {
 	if !strings.Contains(ansi.Strip(buttons[0].rendered), "Stop action: s") {
 		t.Fatalf("running action controls = %#v", buttons)
 	}
-	if output := ansi.Strip(model.renderActionLogPanel(60, 8)); !strings.Contains(output, "$ printf 'started\\n'; sleep 10") || !strings.Contains(output, "started") {
+	if output := ansi.Strip(model.renderActionLogPanel(60, 8)); !strings.Contains(output, "$ ") || !strings.Contains(output, "started") {
 		t.Fatalf("running action output is not streamed with its command:\n%s", output)
 	}
 	_, stopCommand := model.handleKeyMsg(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
@@ -91,7 +92,7 @@ func TestSConfirmsBeforeStoppingRunningAction(t *testing.T) {
 func TestEnterExpandsOwnerAndSRunsFocusedAction(t *testing.T) {
 	model := NewModel(&config.Config{Project: "Keys", Services: map[string]config.Service{
 		"app": {Command: "run", Actions: map[string]config.Action{
-			"check": {Command: "exit 0", Shell: "/bin/sh", Dir: t.TempDir()},
+			"check": {Command: "exit 0", Dir: t.TempDir()},
 		}},
 	}}, "test")
 	defer model.Shutdown()
@@ -133,7 +134,7 @@ func TestMouseClickFocusesActionForFooterRun(t *testing.T) {
 		"docs": {Command: "sleep 60"},
 	}, ActionGroups: map[string]config.ActionGroup{
 		"analytics": {Actions: map[string]config.Action{
-			"stats": {Command: "true"},
+			"stats": {Command: "exit 0"},
 		}},
 	}}, "test")
 	defer model.Shutdown()
@@ -193,7 +194,7 @@ func TestActionGroupFooterCannotOperatePreviouslyFocusedService(t *testing.T) {
 	model := NewModel(&config.Config{Project: "Actions", Services: map[string]config.Service{
 		"docs": {Command: "sleep 60"},
 	}, ActionGroups: map[string]config.ActionGroup{
-		"analytics": {Actions: map[string]config.Action{"stats": {Command: "true"}}},
+		"analytics": {Actions: map[string]config.Action{"stats": {Command: "exit 0"}}},
 	}}, "test")
 	defer model.Shutdown()
 	model.width, model.height, model.ready = 120, 30, true
@@ -234,9 +235,8 @@ func TestServiceActionsExpandNavigateRunAndRenderOutput(t *testing.T) {
 	model := NewModel(&config.Config{Project: "Actions", Services: map[string]config.Service{
 		"app": {Command: "sleep 10", Actions: map[string]config.Action{
 			"inspect": {
-				Command:     "printf 'hello\\n'; printf 'warning\\n' >&2",
+				Command:     testutil.Script(t, "streams", "hello\n", "warning\n"),
 				Description: "Inspect the application",
-				Shell:       "/bin/sh",
 				Dir:         t.TempDir(),
 			},
 		}},
@@ -290,7 +290,7 @@ func TestServiceActionsExpandNavigateRunAndRenderOutput(t *testing.T) {
 		t.Fatalf("service/action status columns = %d/%d:\n%s", serviceColumn, actionColumn, list)
 	}
 	details := ansi.Strip(model.renderActionDetails(60, 20))
-	for _, expected := range []string{"Inspect the application", "exit 0", "printf 'hello"} {
+	for _, expected := range []string{"Inspect the application", "exit 0", "COMMAND"} {
 		if !strings.Contains(details, expected) {
 			t.Fatalf("action details missing %q:\n%s", expected, details)
 		}
@@ -484,7 +484,7 @@ func TestActionOnlyGroupIsFocusableAndRunnable(t *testing.T) {
 		"tools": {
 			Description: "Project tools",
 			Actions: map[string]config.Action{
-				"version": {Command: "printf 'v1\\n'", Shell: "/bin/sh", Dir: t.TempDir()},
+				"version": {Command: testutil.Script(t, "echo", "v1"), Dir: t.TempDir()},
 			},
 		},
 	}}, "test")
@@ -660,7 +660,7 @@ func TestStartConfirmFlagDoesNotBypassStopConfirmation(t *testing.T) {
 	confirmation := true
 	model := NewModel(&config.Config{Project: "Stop confirmed", Services: map[string]config.Service{
 		"app": {Command: "run", Actions: map[string]config.Action{
-			"slow": {Command: "sleep 10", Shell: "/bin/sh", Dir: t.TempDir(), Confirm: &confirmation},
+			"slow": {Command: testutil.Script(t, "sleep", "10s"), Dir: t.TempDir(), Confirm: &confirmation},
 		}},
 	}}, "test")
 	defer model.Shutdown()
@@ -705,7 +705,7 @@ func TestServiceListRowsFollowActionGroupDeclarationOrder(t *testing.T) {
 		Project: "Actions",
 		ActionGroups: map[string]config.ActionGroup{
 			"development": {Actions: map[string]config.Action{"build": {Command: "true"}}},
-			"analytics":   {Actions: map[string]config.Action{"stats": {Command: "true"}}},
+			"analytics":   {Actions: map[string]config.Action{"stats": {Command: "exit 0"}}},
 			"release":     {Actions: map[string]config.Action{"tag": {Command: "true"}}},
 		},
 		ActionGroupOrder: []string{"development", "analytics", "release"},

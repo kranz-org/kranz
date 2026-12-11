@@ -14,6 +14,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/kranz-org/kranz/internal/app"
 	"github.com/kranz-org/kranz/internal/config"
+	"github.com/kranz-org/kranz/internal/testutil"
 )
 
 func TestSingleRunViewerNavigatesStableServiceRuns(t *testing.T) {
@@ -213,7 +214,7 @@ func TestCombinedActionOutputScrollsAcrossAllRetainedRuns(t *testing.T) {
 	for index := range values {
 		values[index] = fmt.Sprint(index + 1)
 	}
-	command := "for value in " + strings.Join(values, " ") + "; do echo line-$value; done"
+	command := testutil.Script(t, "stdout", "line-"+strings.Join(values, "\nline-")+"\n")
 	model := NewModel(&config.Config{Project: "actions", ActionGroups: map[string]config.ActionGroup{
 		"ops": {Actions: map[string]config.Action{"history": {Command: command}}},
 	}}, "test")
@@ -299,7 +300,7 @@ func TestRunListShowsDismissibleAlertWhenTargetHasNoRuns(t *testing.T) {
 func TestNeverRunActionShowsDismissibleRunAlertFromV(t *testing.T) {
 	model := NewModel(&config.Config{Project: "Actions", ActionGroups: map[string]config.ActionGroup{
 		"tools": {Actions: map[string]config.Action{
-			"check": {Command: "true"},
+			"check": {Command: "exit 0"},
 		}},
 	}}, "test")
 	defer model.Shutdown()
@@ -618,7 +619,7 @@ func TestPinnedAndCurrentPanelsKeepIndependentSearchState(t *testing.T) {
 func TestActionOutputDefaultsToSingleLatestRun(t *testing.T) {
 	id := config.ActionID{OwnerKind: config.ActionOwnerGroup, Owner: "ops", Name: "check"}
 	model := NewModel(&config.Config{Project: "actions", ActionGroups: map[string]config.ActionGroup{
-		"ops": {Actions: map[string]config.Action{"check": {Command: "printf action-output"}}},
+		"ops": {Actions: map[string]config.Action{"check": {Command: testutil.Script(t, "echo", "action-output")}}},
 	}}, "test")
 	defer model.Shutdown()
 	if _, err := model.app.RunAction(context.Background(), id); err != nil {
@@ -826,7 +827,7 @@ func TestActionRunLabelHoldsItsColumnWhateverTheOutcome(t *testing.T) {
 	good := config.ActionID{OwnerKind: config.ActionOwnerGroup, Owner: "ops", Name: "check"}
 	bad := config.ActionID{OwnerKind: config.ActionOwnerGroup, Owner: "qa", Name: "check"}
 	model := NewModel(&config.Config{Project: "actions", ActionGroups: map[string]config.ActionGroup{
-		"ops": {Actions: map[string]config.Action{"check": {Command: "true"}}},
+		"ops": {Actions: map[string]config.Action{"check": {Command: "exit 0"}}},
 		"qa":  {Actions: map[string]config.Action{"check": {Command: "exit 3"}}},
 	}}, "test")
 	defer model.Shutdown()

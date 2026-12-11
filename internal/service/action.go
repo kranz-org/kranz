@@ -8,7 +8,6 @@ import (
 	"reflect"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/kranz-org/kranz/internal/config"
@@ -356,11 +355,11 @@ func (r *ActionRunner) execute(ctx context.Context, id config.ActionID, action c
 		exitErr := &ActionExitError{ID: id, ExitCode: process.ExitCode()}
 		return finishActionResult(result, ActionFailed, process, errors.Join(exitErr, waitErr))
 	case <-ctx.Done():
-		stopErr := process.StopWithOptions(StopOptions{Signal: syscall.SIGTERM, Timeout: actionStopGracePeriod})
+		stopErr := process.StopWithOptions(StopOptions{Signal: signalTerminate, Timeout: actionStopGracePeriod})
 		<-waitCh
 		return finishActionResult(result, ActionCancelled, process, errors.Join(ctx.Err(), stopErr))
 	case <-timeout:
-		stopErr := process.StopWithOptions(StopOptions{Signal: syscall.SIGTERM, Timeout: actionStopGracePeriod})
+		stopErr := process.StopWithOptions(StopOptions{Signal: signalTerminate, Timeout: actionStopGracePeriod})
 		<-waitCh
 		timeoutErr := fmt.Errorf("action timed out after %s: %w", action.Timeout, context.DeadlineExceeded)
 		return finishActionResult(result, ActionTimedOut, process, errors.Join(timeoutErr, stopErr))

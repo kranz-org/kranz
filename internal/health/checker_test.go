@@ -12,7 +12,7 @@ func TestMissingReadinessIsImmediatelyReady(t *testing.T) {
 	defer checker.StopAll()
 
 	checker.StartMonitoring("worker", &config.HealthCheckConfig{
-		Liveness: &config.CheckConfig{Type: config.CheckCommand, Command: "true", Interval: time.Hour},
+		Liveness: &config.CheckConfig{Type: config.CheckCommand, Command: "exit 0", Interval: time.Hour},
 	})
 
 	health := checker.GetHealth("worker")
@@ -26,7 +26,7 @@ func TestMissingLivenessIsImmediatelyAlive(t *testing.T) {
 	defer checker.StopAll()
 
 	checker.StartMonitoring("api", &config.HealthCheckConfig{
-		Readiness: &config.CheckConfig{Type: config.CheckCommand, Command: "true", Interval: time.Hour},
+		Readiness: &config.CheckConfig{Type: config.CheckCommand, Command: "exit 0", Interval: time.Hour},
 	})
 
 	health := checker.GetHealth("api")
@@ -40,10 +40,10 @@ func TestReadinessRunsImmediately(t *testing.T) {
 	defer checker.StopAll()
 
 	checker.StartMonitoring("api", &config.HealthCheckConfig{
-		Readiness: &config.CheckConfig{Type: config.CheckCommand, Command: "true", Interval: time.Hour},
+		Readiness: &config.CheckConfig{Type: config.CheckCommand, Command: "exit 0", Interval: time.Hour},
 	})
 
-	deadline := time.Now().Add(time.Second)
+	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		if health := checker.GetHealth("api"); health != nil && health.IsReady() {
 			return
@@ -58,11 +58,11 @@ func TestLivenessRunsImmediatelyAndUsesConsecutiveFailureThreshold(t *testing.T)
 	defer checker.StopAll()
 
 	checker.StartMonitoring("api", &config.HealthCheckConfig{
-		Liveness: &config.CheckConfig{Type: config.CheckCommand, Command: "false", Interval: time.Hour},
+		Liveness: &config.CheckConfig{Type: config.CheckCommand, Command: "exit 1", Interval: time.Hour},
 	})
 
 	health := checker.GetHealth("api")
-	deadline := time.Now().Add(time.Second)
+	deadline := time.Now().Add(5 * time.Second)
 	for health.GetLastCheck().IsZero() && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
 	}

@@ -155,18 +155,5 @@ func replaceFileAtomically(path string, data []byte) error {
 	if err := temporary.Close(); err != nil {
 		return fmt.Errorf("close temporary project configuration: %w", err)
 	}
-	if err := os.Rename(temporaryPath, path); err != nil {
-		return fmt.Errorf("replace project configuration %s: %w", path, err)
-	}
-	// Sync the containing directory so the rename itself survives a sudden
-	// power loss, not just the contents of the temporary file.
-	directoryHandle, err := os.Open(directory)
-	if err != nil {
-		return fmt.Errorf("open project configuration directory: %w", err)
-	}
-	defer directoryHandle.Close() //nolint:errcheck // read-only handle; the Sync error below is the meaningful one.
-	if err := directoryHandle.Sync(); err != nil {
-		return fmt.Errorf("sync project configuration directory: %w", err)
-	}
-	return nil
+	return installProjectFile(temporaryPath, path)
 }

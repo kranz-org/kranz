@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"strings"
 	"testing"
 	"time"
@@ -22,7 +21,7 @@ func TestShutdownClientNegotiatesOldProtocolsAndUsesTheirEnvelope(t *testing.T) 
 				t.Fatal(err)
 			}
 			defer cleanupDir()
-			listener, err := listenUnix(socketPath)
+			listener, err := listenEndpoint(socketPath)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -30,7 +29,7 @@ func TestShutdownClientNegotiatesOldProtocolsAndUsesTheirEnvelope(t *testing.T) 
 
 			serverDone := make(chan error, 1)
 			go func() {
-				conn, err := listener.AcceptUnix()
+				conn, err := listener.Accept()
 				if err != nil {
 					serverDone <- err
 					return
@@ -117,17 +116,9 @@ func TestDialRejectsAnIncompatibleProtocolRange(t *testing.T) {
 	go func() { _ = supervisor.Serve() }()
 	defer func() { _ = supervisor.Close() }()
 
-	var conn net.Conn
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		conn, err = net.Dial("unix", socketPath)
-		if err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("dial: %v", err)
-		}
-		time.Sleep(10 * time.Millisecond)
+	conn, err := dialEndpointTimeout(socketPath, 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
 	}
 	defer func() { _ = conn.Close() }()
 
@@ -161,7 +152,7 @@ func TestDialRejectsAnOldServerThatIncorrectlyReturnsHelloSuccess(t *testing.T) 
 		t.Fatal(err)
 	}
 	defer cleanupDir()
-	listener, err := listenUnix(socketPath)
+	listener, err := listenEndpoint(socketPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +160,7 @@ func TestDialRejectsAnOldServerThatIncorrectlyReturnsHelloSuccess(t *testing.T) 
 
 	serverDone := make(chan error, 1)
 	go func() {
-		conn, acceptErr := listener.AcceptUnix()
+		conn, acceptErr := listener.Accept()
 		if acceptErr != nil {
 			serverDone <- acceptErr
 			return
@@ -220,17 +211,9 @@ func TestDialRejectsAConnectionThatNeverSendsHello(t *testing.T) {
 	go func() { _ = supervisor.Serve() }()
 	defer func() { _ = supervisor.Close() }()
 
-	var conn net.Conn
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		conn, err = net.Dial("unix", socketPath)
-		if err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("dial: %v", err)
-		}
-		time.Sleep(10 * time.Millisecond)
+	conn, err := dialEndpointTimeout(socketPath, 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
 	}
 	defer func() { _ = conn.Close() }()
 

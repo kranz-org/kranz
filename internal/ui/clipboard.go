@@ -44,12 +44,7 @@ func (m *Model) sendClipboard(payload, source string) tea.Cmd {
 	}
 	writer := m.terminalOutput
 	return func() tea.Msg {
-		var err error
-		if writer == nil {
-			err = errors.New("terminal output unavailable")
-		} else {
-			_, err = io.WriteString(writer, "\x1b]52;c;"+base64.StdEncoding.EncodeToString([]byte(payload))+"\a")
-		}
+		err := writeClipboard(writer, payload)
 		return clipboardResultMsg{err: err, bytes: len(payload), lines: 1 + countNewlines(payload), source: source}
 	}
 }
@@ -73,4 +68,12 @@ func (w *TerminalOutput) Close() error {
 		return c.Close()
 	}
 	return nil
+}
+
+func writeOSCClipboard(writer io.Writer, payload string) error {
+	if writer == nil {
+		return errors.New("terminal output unavailable")
+	}
+	_, err := io.WriteString(writer, "\x1b]52;c;"+base64.StdEncoding.EncodeToString([]byte(payload))+"\a")
+	return err
 }

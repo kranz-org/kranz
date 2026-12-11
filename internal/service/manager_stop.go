@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"syscall"
 
 	"github.com/kranz-org/kranz/internal/config"
 )
@@ -48,7 +47,7 @@ func (m *Manager) StopService(name string) error {
 	if pm != nil {
 		shutdown := svc.Config.Shutdown
 		stopErr = pm.StopWithOptions(StopOptions{
-			Command: shutdown.Command, Timeout: shutdown.Timeout, Signal: syscall.Signal(shutdown.Signal),
+			Command: shutdown.Command, Timeout: shutdown.Timeout, Signal: shutdown.Signal,
 			ParentOnly: shutdown.ParentOnly, Dir: svc.Config.Dir, Env: svc.Config.Env, Shell: svc.Config.Shell,
 		})
 		m.drainProcessLogs(svc, pm)

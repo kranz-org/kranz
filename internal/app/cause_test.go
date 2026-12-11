@@ -4,15 +4,15 @@ import (
 	"testing"
 
 	"github.com/kranz-org/kranz/internal/config"
+	"github.com/kranz-org/kranz/internal/testutil"
 )
 
 func TestFailedPrerequisiteIsReportedAsAStructuredCause(t *testing.T) {
 	cfg := &config.Config{Project: "Causes", ServiceOrder: []string{"api"}, Services: map[string]config.Service{
 		"api": {
-			Command:     "sleep 30",
-			Shell:       "/bin/sh",
+			Command:     testutil.Script(t, "sleep", "30s"),
 			BeforeStart: []config.Prerequisite{{Action: "migrate"}},
-			Actions:     map[string]config.Action{"migrate": {Command: "exit 3", Shell: "/bin/sh"}},
+			Actions:     map[string]config.Action{"migrate": {Command: "exit 3"}},
 			ActionOrder: []string{"migrate"},
 		},
 	}}

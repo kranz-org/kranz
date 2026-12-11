@@ -13,7 +13,7 @@ import (
 func changeTestLocal(t *testing.T) *Local {
 	t.Helper()
 	cfg := &config.Config{Project: "Changes", ServiceOrder: []string{"api", "worker"}, Services: map[string]config.Service{
-		"api":    {Command: "sleep 30", Shell: "/bin/sh", Tags: []string{"backend"}, Actions: map[string]config.Action{"migrate": {Command: "true", Shell: "/bin/sh"}}, ActionOrder: []string{"migrate"}},
+		"api":    {Command: "sleep 30", Shell: "/bin/sh", Tags: []string{"backend"}, Actions: map[string]config.Action{"migrate": {Command: "exit 0"}}, ActionOrder: []string{"migrate"}},
 		"worker": {Command: "sleep 30", Shell: "/bin/sh"},
 	}}
 	local := NewLocal(cfg, nil, Options{SessionID: "session-changes"})

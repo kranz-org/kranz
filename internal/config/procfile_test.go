@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kranz-org/kranz/internal/shell"
 )
 
 func TestLoadProcfileUsesCommonConfigPipeline(t *testing.T) {
@@ -32,8 +34,8 @@ func TestLoadProcfileUsesCommonConfigPipeline(t *testing.T) {
 	if cfg.Services["web"].Env["KRANZ_PROCFILE_DOTENV_VALUE"] != "4567" {
 		t.Errorf("dotenv value = %q, want 4567", cfg.Services["web"].Env["KRANZ_PROCFILE_DOTENV_VALUE"])
 	}
-	if cfg.Services["web"].Shell != "/bin/bash" {
-		t.Errorf("default shell = %q, want /bin/bash", cfg.Services["web"].Shell)
+	if want := shell.DefaultServiceShell(); cfg.Services["web"].Shell != want {
+		t.Errorf("default shell = %q, want %q", cfg.Services["web"].Shell, want)
 	}
 	if shutdown := cfg.Services["web"].Shutdown; shutdown.Signal != 15 || shutdown.Timeout != 30*time.Second || shutdown.ParentOnly {
 		t.Errorf("Procfile shutdown default = %#v", shutdown)

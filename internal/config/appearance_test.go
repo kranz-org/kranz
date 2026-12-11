@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/kranz-org/kranz/internal/testutil"
 )
 
 func TestSaveUIAppearancePreservesDocumentAndPermissions(t *testing.T) {
@@ -19,6 +21,10 @@ services:
     command: exit 0
 `
 	if err := os.WriteFile(path, []byte(data), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(path)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if err := SaveUIAppearance(path, UIConfig{Theme: "nord", Background: "theme", ColorMode: "dark"}); err != nil {
@@ -42,8 +48,8 @@ services:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm() != 0o640 {
-		t.Fatalf("config permissions = %o, want 640", info.Mode().Perm())
+	if info.Mode().Perm() != before.Mode().Perm() {
+		t.Fatalf("config permissions = %o, want %o", info.Mode().Perm(), before.Mode().Perm())
 	}
 	loaded, err := Load(path)
 	if err != nil {
@@ -92,9 +98,7 @@ func TestSaveUIAppearancePreservesConfigurationSymlink(t *testing.T) {
 	if err := os.WriteFile(target, []byte("project: Demo\nservices:\n  app:\n    command: exit 0\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(target, link); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Symlink(t, target, link)
 	if err := SaveUIAppearance(link, UIConfig{Theme: "cream", Background: "theme"}); err != nil {
 		t.Fatal(err)
 	}

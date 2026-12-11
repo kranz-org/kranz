@@ -7,10 +7,11 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kranz-org/kranz/internal/testutil"
 )
 
 func writeCompositionFile(t *testing.T, path, contents string) {
@@ -352,14 +353,12 @@ services: {root: {command: root}}
 		t.Fatal("discovery missed config inside max_depth")
 	}
 
-	if runtime.GOOS != "windows" {
+	t.Run("follow symlinks", func(t *testing.T) {
 		external := t.TempDir()
 		writeCompositionFile(t, filepath.Join(external, "kranz.yaml"), `project: linked
 services: {linked: {command: linked}}
 `)
-		if err := os.Symlink(external, filepath.Join(root, "linked")); err != nil {
-			t.Fatal(err)
-		}
+		testutil.Symlink(t, external, filepath.Join(root, "linked"))
 		without, err := Compose(LoadOptions{Directory: root})
 		if err != nil {
 			t.Fatal(err)
@@ -374,7 +373,7 @@ services: {linked: {command: linked}}
 		if _, found := with.Services["linked"]; !found {
 			t.Fatal("follow-symlinks discovery missed linked config")
 		}
-	}
+	})
 }
 
 func TestComposeDiscoveryKeepsConventionalPerDirectoryPrecedence(t *testing.T) {

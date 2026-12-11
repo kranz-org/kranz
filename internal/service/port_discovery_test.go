@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -16,6 +17,8 @@ import (
 
 	"github.com/kranz-org/kranz/internal/config"
 	"github.com/kranz-org/kranz/internal/port"
+
+	"github.com/kranz-org/kranz/internal/testutil"
 )
 
 type listenerSnapshotResult struct {
@@ -100,7 +103,11 @@ func (s *scriptedListenerScanner) SetResults(results []listenerSnapshotResult) {
 }
 
 func TestDiscoveryMapsShellNPMNodeListenerToServiceProcessGroup(t *testing.T) {
-	if _, err := exec.LookPath("npm"); err != nil {
+	npm := "npm"
+	if runtime.GOOS == "windows" {
+		npm = "npm.cmd"
+	}
+	if _, err := exec.LookPath(npm); err != nil {
 		t.Skip("npm is required for the shell -> npm -> node process-group test")
 	}
 	if _, err := exec.LookPath("node"); err != nil {
@@ -120,9 +127,8 @@ func TestDiscoveryMapsShellNPMNodeListenerToServiceProcessGroup(t *testing.T) {
 
 	cfg := &config.Config{Project: "port-discovery", Services: map[string]config.Service{
 		"api": {
-			Command: "npm start --silent",
+			Command: npm + " start --silent",
 			Dir:     dir,
-			Shell:   "sh",
 			Shutdown: config.ShutdownConfig{
 				Timeout: 3 * time.Second,
 				Signal:  int(syscall.SIGTERM),
@@ -156,8 +162,8 @@ func TestDiscoveryMapsShellNPMNodeListenerToServiceProcessGroup(t *testing.T) {
 func TestDiscoveryUsesOneSnapshotForAllRunningServices(t *testing.T) {
 	shutdown := config.ShutdownConfig{Timeout: time.Second, Signal: int(syscall.SIGTERM)}
 	manager := NewManager(&config.Config{Project: "port-discovery", Services: map[string]config.Service{
-		"api":    {Command: "sleep 30", Dir: ".", Shell: "sh", Shutdown: shutdown},
-		"worker": {Command: "sleep 30", Dir: ".", Shell: "sh", Shutdown: shutdown},
+		"api":    {Command: testutil.Script(t, "sleep", "30s"), Dir: ".", Shutdown: shutdown},
+		"worker": {Command: testutil.Script(t, "sleep", "30s"), Dir: ".", Shutdown: shutdown},
 	}})
 	if err := manager.StartService("api"); err != nil {
 		t.Fatal(err)
@@ -193,10 +199,10 @@ func TestDiscoveryEffectiveEnablementMatrix(t *testing.T) {
 	disabled := false
 	shutdown := config.ShutdownConfig{Timeout: time.Second, Signal: int(syscall.SIGTERM)}
 	manager := NewManager(&config.Config{Project: "port-discovery", Services: map[string]config.Service{
-		"auto":           {Command: "sleep 30", Shell: "sh", Shutdown: shutdown},
-		"configured":     {Command: "sleep 30", Shell: "sh", Ports: []int{8101}, Shutdown: shutdown},
-		"configured-opt": {Command: "sleep 30", Shell: "sh", Ports: []int{8102}, DetectPorts: &enabled, Shutdown: shutdown},
-		"disabled":       {Command: "sleep 30", Shell: "sh", DetectPorts: &disabled, Shutdown: shutdown},
+		"auto":           {Command: testutil.Script(t, "sleep", "30s"), Shutdown: shutdown},
+		"configured":     {Command: testutil.Script(t, "sleep", "30s"), Ports: []int{8101}, Shutdown: shutdown},
+		"configured-opt": {Command: testutil.Script(t, "sleep", "30s"), Ports: []int{8102}, DetectPorts: &enabled, Shutdown: shutdown},
+		"disabled":       {Command: testutil.Script(t, "sleep", "30s"), DetectPorts: &disabled, Shutdown: shutdown},
 	}})
 	for _, name := range []string{"auto", "configured", "configured-opt", "disabled"} {
 		if err := manager.StartService(name); err != nil {
@@ -231,7 +237,7 @@ func TestDiscoveryEffectiveEnablementMatrix(t *testing.T) {
 func TestConfiguredPortsDoNotStartDiscoveryLoopWithoutOptIn(t *testing.T) {
 	manager := NewManager(&config.Config{Project: "port-discovery", Services: map[string]config.Service{
 		"api": {
-			Command: "sleep 30", Shell: "sh", Ports: []int{8101},
+			Command: testutil.Script(t, "sleep", "30s"), Ports: []int{8101},
 			Shutdown: config.ShutdownConfig{Timeout: time.Second, Signal: int(syscall.SIGTERM)},
 		},
 	}})
@@ -253,7 +259,7 @@ func TestExplicitDiscoveryOptInStartsLoopWithConfiguredPorts(t *testing.T) {
 	enabled := true
 	manager := NewManager(&config.Config{Project: "port-discovery", Services: map[string]config.Service{
 		"api": {
-			Command: "sleep 30", Shell: "sh", Ports: []int{8101}, DetectPorts: &enabled,
+			Command: testutil.Script(t, "sleep", "30s"), Ports: []int{8101}, DetectPorts: &enabled,
 			Shutdown: config.ShutdownConfig{Timeout: time.Second, Signal: int(syscall.SIGTERM)},
 		},
 	}})
@@ -271,7 +277,7 @@ func TestExplicitDiscoveryOptOutDoesNotStartLoopWithoutConfiguredPorts(t *testin
 	disabled := false
 	manager := NewManager(&config.Config{Project: "port-discovery", Services: map[string]config.Service{
 		"api": {
-			Command: "sleep 30", Shell: "sh", DetectPorts: &disabled,
+			Command: testutil.Script(t, "sleep", "30s"), DetectPorts: &disabled,
 			Shutdown: config.ShutdownConfig{Timeout: time.Second, Signal: int(syscall.SIGTERM)},
 		},
 	}})
@@ -475,9 +481,8 @@ func newSleepingDiscoveryManager(t *testing.T) *Manager {
 	t.Helper()
 	return NewManager(&config.Config{Project: "port-discovery", Services: map[string]config.Service{
 		"api": {
-			Command: "sleep 30",
+			Command: testutil.Script(t, "sleep", "30s"),
 			Dir:     ".",
-			Shell:   "sh",
 			Shutdown: config.ShutdownConfig{
 				Timeout: time.Second,
 				Signal:  int(syscall.SIGTERM),

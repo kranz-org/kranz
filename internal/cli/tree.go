@@ -236,7 +236,7 @@ func DefaultTree() *Command {
 				{Flags: "--force", Summary: "required to clear every buffer at once"},
 			}},
 		}},
-		{Name: "completion", Summary: "generate shell completion", Usage: "kranz completion bash|zsh|fish"},
+		{Name: "completion", Summary: "generate shell completion", Usage: "kranz completion bash|zsh|fish|powershell"},
 		{Name: "help", Summary: "show command help", Usage: "kranz help [COMMAND]"},
 		{Name: "version", Summary: "show version and build metadata"},
 	}}

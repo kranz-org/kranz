@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"syscall"
 
 	"github.com/kranz-org/kranz/internal/app"
@@ -177,5 +179,17 @@ func sameLaunchDirectory(left, right string) bool {
 	if resolved, err := filepath.EvalSymlinks(rightAbs); err == nil {
 		rightAbs = resolved
 	}
-	return leftAbs == rightAbs
+	return sameCanonicalDirectory(leftAbs, rightAbs)
+}
+
+func sameCanonicalDirectory(left, right string) bool {
+	if left == right {
+		return true
+	}
+	if runtime.GOOS != "windows" || !strings.EqualFold(left, right) {
+		return false
+	}
+	a, aErr := os.Stat(left)
+	b, bErr := os.Stat(right)
+	return aErr != nil || bErr != nil || os.SameFile(a, b)
 }

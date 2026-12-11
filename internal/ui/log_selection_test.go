@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +19,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/kranz-org/kranz/internal/app"
 	"github.com/kranz-org/kranz/internal/config"
+	"github.com/kranz-org/kranz/internal/testutil"
 )
 
 func selectionTestModel(t *testing.T, lines ...string) *Model {
@@ -354,10 +357,16 @@ func TestLogSelectionCopyUsesOnlyEnterAndCleanText(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("Enter did not copy")
 	}
-	_, _ = m.Update(cmd())
-	want := "\x1b]52;c;" + base64.StdEncoding.EncodeToString([]byte("``` sample\nsecond")) + "\a"
-	if output.String() != want {
+	const text = "``` sample\nsecond"
+	if m.logSelection == nil || m.logSelection.text() != text {
 		t.Fatal("copy changed selected text")
+	}
+	if runtime.GOOS != "windows" {
+		_, _ = m.Update(cmd())
+		want := "\x1b]52;c;" + base64.StdEncoding.EncodeToString([]byte(text)) + "\a"
+		if output.String() != want {
+			t.Fatal("copy changed the clipboard payload")
+		}
 	}
 }
 
@@ -426,7 +435,7 @@ func TestLogSelectionPinnedRunAndOtherPanelClick(t *testing.T) {
 }
 func TestLogSelectionActionsBothPanelsAndRunViews(t *testing.T) {
 	id := config.ActionID{OwnerKind: config.ActionOwnerGroup, Owner: "ops", Name: "sample"}
-	m := NewModel(&config.Config{Project: "sample", ActionGroups: map[string]config.ActionGroup{"ops": {Actions: map[string]config.Action{"sample": {Command: "printf 'result\\n'; printf 'problem\\n' >&2"}}}}}, "test")
+	m := NewModel(&config.Config{Project: "sample", ActionGroups: map[string]config.ActionGroup{"ops": {Actions: map[string]config.Action{"sample": {Command: testutil.Script(t, "streams", "result\n", "problem\n")}}}}}, "test")
 	defer m.Shutdown()
 	m.width, m.height, m.ready = 100, 30, true
 	m.focusedAction = &id
@@ -626,12 +635,14 @@ func TestLogSelectionClipboardBudgetFailureAndExactCommand(t *testing.T) {
 	selectAllSnapshot(m)
 	var output bytes.Buffer
 	m.terminalOutput = NewTerminalOutput(&output)
-	_, cmd := m.handleKeyMsg(keyMessage("enter"))
-	result := cmd().(clipboardResultMsg)
+	// Windows rejects an embedded NUL before opening the native clipboard.
+	// This payload exercises terminal fallback without touching the clipboard.
+	const payload = "text\x00"
+	result := m.sendClipboard(payload, "selection")().(clipboardResultMsg)
 	if result.err != nil {
 		t.Fatal(result.err)
 	}
-	want := "\x1b]52;c;" + base64.StdEncoding.EncodeToString([]byte("text")) + "\a"
+	want := "\x1b]52;c;" + base64.StdEncoding.EncodeToString([]byte(payload)) + "\a"
 	if output.String() != want {
 		t.Fatalf("OSC=%q", output.String())
 	}
@@ -644,7 +655,7 @@ func TestLogSelectionClipboardBudgetFailureAndExactCommand(t *testing.T) {
 		t.Fatal("oversized sent/truncated")
 	}
 	m.terminalOutput = NewTerminalOutput(failingSelectionWriter{})
-	result = m.sendClipboard("text", "selection")().(clipboardResultMsg)
+	result = m.sendClipboard(payload, "selection")().(clipboardResultMsg)
 	if result.err == nil {
 		t.Fatal("write failure ignored")
 	}
@@ -806,14 +817,27 @@ func TestRunExportUsesSameTerminalTransportAndKeepsFileShortcut(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("e did not export run")
 	}
-	result, ok := cmd().(clipboardResultMsg)
-	if !ok || result.err != nil {
-		t.Fatal("run export bypassed terminal transport")
+	target, run, ok := m.selectedRunIdentity()
+	if !ok {
+		t.Fatal("run export lost the selected run")
 	}
-	encoded := strings.TrimSuffix(strings.TrimPrefix(output.String(), "\x1b]52;c;"), "\a")
-	payload, err := base64.StdEncoding.DecodeString(encoded)
-	if err != nil || !strings.Contains(string(payload), "Kranz run: api#1") || !strings.Contains(string(payload), "run report") {
+	export, err := m.app.ExportRun(target, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := formatRunExport(export)
+	if !strings.Contains(report, "Kranz run: api#1") || !strings.Contains(report, "run report") {
 		t.Fatal("run report changed")
+	}
+	if runtime.GOOS != "windows" {
+		result, ok := cmd().(clipboardResultMsg)
+		if !ok || result.err != nil {
+			t.Fatal("run export bypassed terminal transport")
+		}
+		want := "\x1b]52;c;" + base64.StdEncoding.EncodeToString([]byte(report)) + "\a"
+		if output.String() != want {
+			t.Fatal("clipboard did not receive the run report")
+		}
 	}
 	for _, panel := range []panelFocus{panelServices, panelLogs} {
 		m.panelFocus = panel
@@ -1062,9 +1086,17 @@ func TestActionLogSelectionScrolledPositionBothPanelsAndRunViews(t *testing.T) {
 				id := config.ActionID{OwnerKind: config.ActionOwnerGroup, Owner: "ops", Name: "sample"}
 				var output strings.Builder
 				for i := range 80 {
-					fmt.Fprintf(&output, "synthetic line %03d\\n", i)
+					fmt.Fprintf(&output, "synthetic line %03d\n", i)
 				}
-				m := NewModel(&config.Config{Project: "sample", ActionGroups: map[string]config.ActionGroup{"ops": {Actions: map[string]config.Action{"sample": {Command: "printf '" + output.String() + "'"}}}}}, "test")
+				path := filepath.Join(t.TempDir(), "output.txt")
+				if err := os.WriteFile(path, []byte(output.String()), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				action := config.Action{
+					Command: testutil.Script(t, "cat-env", "KRANZ_TEST_LOG"),
+					Env:     map[string]string{"KRANZ_TEST_LOG": path},
+				}
+				m := NewModel(&config.Config{Project: "sample", ActionGroups: map[string]config.ActionGroup{"ops": {Actions: map[string]config.Action{"sample": action}}}}, "test")
 				t.Cleanup(func() { _ = m.Shutdown() })
 				m.width, m.height, m.ready = 100, 30, true
 				m.focusedAction = &id

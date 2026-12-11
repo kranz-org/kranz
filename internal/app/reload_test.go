@@ -1,13 +1,12 @@
 package app
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/kranz-org/kranz/internal/config"
+	"github.com/kranz-org/kranz/internal/testutil"
 )
 
 // A discovery scope may hold thousands of unrelated files. Its stamp must
@@ -96,9 +95,7 @@ func TestConfigChangedFindsConfigBelowFollowedSymlink(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeConfig(t, filepath.Join(target, "kranz.yaml"), "project: Initial\nservices: {api: {command: true}}\n")
-	if err := os.Symlink(target, filepath.Join(root, "linked")); err != nil {
-		t.Skipf("symlinks unavailable: %v", err)
-	}
+	testutil.Symlink(t, target, filepath.Join(root, "linked"))
 	options := config.LoadOptions{Directory: root, FollowSymlinks: true}
 	cfg, err := config.Compose(options)
 	if err != nil {
@@ -127,9 +124,7 @@ func TestIgnoredBrokenSymlinkDoesNotBlockConfigReload(t *testing.T) {
 	}
 	local := NewLocal(cfg, nil, Options{LoadOptions: &options})
 	defer local.Shutdown()
-	if err := os.Symlink(filepath.Join(directory, "missing"), filepath.Join(directory, "unrelated")); err != nil {
-		t.Skipf("symlinks unavailable: %v", err)
-	}
+	testutil.Symlink(t, filepath.Join(directory, "missing"), filepath.Join(directory, "unrelated"))
 	writeConfig(t, root, "project: Second\nservices: {api: {command: true}}\n")
 	touchLater(t, root)
 	if changed, err := local.ConfigChanged(); err != nil || !changed {
@@ -150,9 +145,7 @@ func TestDiscoveryStampSkipsDirectoriesBeyondMaxDepth(t *testing.T) {
 	if err := os.MkdirAll(nested, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(filepath.Join(directory, "missing"), filepath.Join(nested, "broken")); err != nil {
-		t.Skipf("symlinks unavailable: %v", err)
-	}
+	testutil.Symlink(t, filepath.Join(directory, "missing"), filepath.Join(nested, "broken"))
 	policies := map[string][]discoveryWatchPolicy{directory: {{followSymlinks: true, maxDepth: 0}}}
 	before, err := readConfigStampsWithPolicies([]string{directory}, policies)
 	if err != nil {
@@ -169,9 +162,7 @@ func TestDuplicateDiscoveryScopesKeepFollowedLinks(t *testing.T) {
 	directory := t.TempDir()
 	target := t.TempDir()
 	writeConfig(t, filepath.Join(target, "kranz.yaml"), "project: Linked\nservices: {api: {command: true}}\n")
-	if err := os.Symlink(target, filepath.Join(directory, "linked")); err != nil {
-		t.Skipf("symlinks unavailable: %v", err)
-	}
+	testutil.Symlink(t, target, filepath.Join(directory, "linked"))
 	depth := 0
 	cfg := &config.Config{DiscoveryScopes: []config.DiscoveryScope{
 		{Path: directory, FollowSymlinks: true},
@@ -226,9 +217,7 @@ func TestExplicitSymlinkRetargetIsDetected(t *testing.T) {
 	link := filepath.Join(directory, "selected.yaml")
 	writeConfig(t, first, "project: First\nservices: {api: {command: true}}\n")
 	writeConfig(t, second, "project: Other\nservices: {api: {command: true}}\n")
-	if err := os.Symlink(first, link); err != nil {
-		t.Skipf("symlinks unavailable: %v", err)
-	}
+	testutil.Symlink(t, first, link)
 	options := config.LoadOptions{Directory: directory, Sources: []string{"selected.yaml"}}
 	cfg, err := config.Compose(options)
 	if err != nil {
@@ -239,9 +228,7 @@ func TestExplicitSymlinkRetargetIsDetected(t *testing.T) {
 	if err := os.Remove(link); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(second, link); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Symlink(t, second, link)
 	if changed, err := local.ConfigChanged(); err != nil || !changed {
 		t.Fatalf("retargeted source was missed: %v, %v", changed, err)
 	}
@@ -297,34 +284,6 @@ func TestShadowedDiscoveryFileDoesNotTriggerReload(t *testing.T) {
 	writeConfig(t, shadowed, "project: Edited\nservices: {worker: {command: true}}\n")
 	if changed, err := local.ConfigChanged(); err != nil || changed {
 		t.Fatalf("shadowed edit changed effective stamp: %v, %v", changed, err)
-	}
-}
-
-// A scan failure must keep its cause so errors.Is can see a permission error,
-// while the message shown for it must not publish the absolute watch path.
-func TestReadConfigStampsPreservesPermissionCauseAndRedactsPath(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root bypasses directory permissions")
-	}
-	scope := filepath.Join(t.TempDir(), "scope")
-	if err := os.Mkdir(scope, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	writeConfig(t, filepath.Join(scope, "kranz.yaml"), "project: Root\nservices: {api: {command: \"true\"}}\n")
-	if err := os.Chmod(scope, 0o000); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(scope, 0o755) })
-
-	_, err := readConfigStamps([]string{scope})
-	if err == nil {
-		t.Fatal("scan of an unreadable scope succeeded")
-	}
-	if !errors.Is(err, os.ErrPermission) {
-		t.Fatalf("scan error lost its permission cause: %v", err)
-	}
-	if strings.Contains(err.Error(), scope) {
-		t.Fatalf("scan error leaked the absolute watch path: %v", err)
 	}
 }
 

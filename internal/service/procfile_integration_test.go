@@ -7,12 +7,14 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/kranz-org/kranz/internal/config"
 	"github.com/kranz-org/kranz/internal/port"
+	"github.com/kranz-org/kranz/internal/testutil"
 )
 
 type procfilePortScanner struct {
@@ -49,13 +51,9 @@ func TestProcfileReleaseScenario(t *testing.T) {
 		secondPort = reservePort(t)
 	}
 
-	webCommand := fmt.Sprintf(
-		"if [ -f %s ]; then exec %s -test.run=^TestKranzPortHelper$ -- %d; else : > %s; exec %s -test.run=^TestKranzPortHelper$ -- %d; fi",
-		shellQuote(restartMarker), shellQuote(os.Args[0]), secondPort,
-		shellQuote(restartMarker), shellQuote(os.Args[0]), firstPort,
-	)
-	originalProcfile := []byte("web: " + webCommand + "\nworker: while true; do sleep 1; done\n")
-	originalDotenv := []byte("KRANZ_PORT_HELPER=1\n")
+	webCommand := testutil.Script(t, "listen-switch", restartMarker, strconv.Itoa(firstPort), strconv.Itoa(secondPort))
+	originalProcfile := []byte("web: " + webCommand + "\nworker: " + testutil.Script(t, "sleep", "60s") + "\n")
+	originalDotenv := []byte("WORKER_MODE=fixture\n")
 	if err := os.WriteFile(procfilePath, originalProcfile, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +94,7 @@ func TestProcfileReleaseScenario(t *testing.T) {
 	assertFileBytes(t, procfilePath, originalProcfile)
 	assertFileBytes(t, dotenvPath, originalDotenv)
 
-	updatedProcfile := []byte("web: " + webCommand + "\nworker: : > " + shellQuote(reloadMarker) + "; while true; do sleep 1; done\n")
+	updatedProcfile := []byte("web: " + webCommand + "\nworker: " + testutil.Sequence(t, []string{"write", reloadMarker, ""}, []string{"sleep", "60s"}) + "\n")
 	if err := os.WriteFile(procfilePath, updatedProcfile, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +137,7 @@ func TestProcfileCommandRunsInProcfileDirectory(t *testing.T) {
 	directory := t.TempDir()
 	markerPath := filepath.Join(directory, "actual-cwd")
 	procfilePath := filepath.Join(directory, "Procfile")
-	command := "pwd > " + shellQuote(markerPath)
+	command := testutil.Script(t, "write-cwd", markerPath)
 	if err := os.WriteFile(procfilePath, []byte("cwd: "+command+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +205,7 @@ func TestProcfileProcessEnvironmentOverridesDotenv(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(directory, ".env"), []byte("KRANZ_PROCFILE_PRECEDENCE=from-dotenv\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	command := "printf '%s' \"$KRANZ_PROCFILE_PRECEDENCE\" > " + shellQuote(markerPath)
+	command := testutil.Script(t, "write-env", markerPath, "KRANZ_PROCFILE_PRECEDENCE")
 	if err := os.WriteFile(procfilePath, []byte("env: "+command+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -243,8 +241,4 @@ func waitForTestFile(t *testing.T, path string) []byte {
 	}
 	t.Fatalf("command did not create %s", path)
 	return nil
-}
-
-func shellQuote(value string) string {
-	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
 }

@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/kranz-org/kranz/internal/config"
+
+	"github.com/kranz-org/kranz/internal/testutil"
 )
 
 func TestRunCatalogRetentionIsFairPerTarget(t *testing.T) {
@@ -62,7 +64,7 @@ func TestRunCatalogAllIsDeterministicWhenRunsStartTogether(t *testing.T) {
 
 func TestManagerCatalogTracksServiceAndActionRuns(t *testing.T) {
 	cfg := &config.Config{Services: map[string]config.Service{
-		"api": {Command: "true", Actions: map[string]config.Action{"check": {Command: "true"}}},
+		"api": {Command: "exit 0", Actions: map[string]config.Action{"check": {Command: "exit 0"}}},
 	}}
 	manager := NewManager(cfg)
 	if err := manager.StartService("api"); err != nil {
@@ -90,7 +92,7 @@ func TestManagerCatalogTracksInteractiveActionRuns(t *testing.T) {
 	interactive := true
 	id := config.ActionID{OwnerKind: config.ActionOwnerService, Owner: "api", Name: "shell"}
 	manager := NewManager(&config.Config{Services: map[string]config.Service{
-		"api": {Command: "true", Actions: map[string]config.Action{"shell": {Command: "true", Interactive: &interactive}}},
+		"api": {Command: "exit 0", Actions: map[string]config.Action{"shell": {Command: "exit 0", Interactive: &interactive}}},
 	}})
 	_, lease, err := manager.AcquireInteractiveAction(id)
 	if err != nil {
@@ -124,7 +126,7 @@ func TestLogStreamEvictionUpdatesCatalogBoundary(t *testing.T) {
 
 func TestFailedStartFinishesItsServiceRun(t *testing.T) {
 	manager := NewManager(&config.Config{Services: map[string]config.Service{
-		"api": {Command: "true", Shell: "/definitely/missing/kranz-shell"},
+		"api": {Command: "exit 0", Shell: "/definitely/missing/kranz-shell"},
 	}})
 	if err := manager.StartService("api"); err == nil {
 		t.Fatal("start unexpectedly succeeded")
@@ -140,8 +142,8 @@ func TestDetachedServiceRunStaysLiveAfterStartAction(t *testing.T) {
 		"stack": {
 			Supervision: config.SupervisionDetached,
 			Lifecycle: config.LifecycleConfig{
-				Start: &config.Action{Command: "true", Shell: "/bin/sh"},
-				Stop:  &config.Action{Command: "true", Shell: "/bin/sh"},
+				Start: &config.Action{Command: "exit 0"},
+				Stop:  &config.Action{Command: "exit 0"},
 			},
 		},
 	}})
@@ -163,7 +165,7 @@ func TestDetachedServiceRunStaysLiveAfterStartAction(t *testing.T) {
 
 func TestConfigReloadMarkerStaysInsideContinuingRun(t *testing.T) {
 	manager := NewManager(&config.Config{Services: map[string]config.Service{
-		"api": {Command: "sleep 30", Shell: "/bin/sh"},
+		"api": {Command: testutil.Script(t, "sleep", "30s")},
 	}})
 	t.Cleanup(func() { _ = manager.Shutdown() })
 	ctx := WithRunProvenance(t.Context(), RunProvenance{Surface: "tui", ClientLabel: "dashboard"})
@@ -247,7 +249,7 @@ func TestRunCatalogPublishesOldestBoundaryAfterSummaryEviction(t *testing.T) {
 func TestManagerDeletesCompletedActionRunAndNeverReusesItsNumber(t *testing.T) {
 	id := config.ActionID{OwnerKind: config.ActionOwnerService, Owner: "api", Name: "check"}
 	manager := NewManager(&config.Config{Services: map[string]config.Service{
-		"api": {Command: "true", Actions: map[string]config.Action{"check": {Command: "printf first", Shell: "/bin/sh"}}},
+		"api": {Command: "exit 0", Actions: map[string]config.Action{"check": {Command: testutil.Script(t, "stdout", "first")}}},
 	}})
 	for range 2 {
 		if _, err := manager.RunAction(t.Context(), id); err != nil {
@@ -278,7 +280,7 @@ func TestManagerDeletesCompletedActionRunAndNeverReusesItsNumber(t *testing.T) {
 func TestManagerRefusesToDeleteLiveRun(t *testing.T) {
 	manager := NewManager(&config.Config{Services: map[string]config.Service{"api": {
 		Supervision: config.SupervisionDetached,
-		Lifecycle:   config.LifecycleConfig{Start: &config.Action{Command: "true", Shell: "/bin/sh"}, Stop: &config.Action{Command: "true", Shell: "/bin/sh"}},
+		Lifecycle:   config.LifecycleConfig{Start: &config.Action{Command: "exit 0"}, Stop: &config.Action{Command: "exit 0"}},
 	}}})
 	t.Cleanup(func() { _ = manager.Shutdown() })
 	if err := manager.StartService("api"); err != nil {

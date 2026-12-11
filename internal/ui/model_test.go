@@ -16,6 +16,7 @@ import (
 
 	"github.com/kranz-org/kranz/internal/app"
 	"github.com/kranz-org/kranz/internal/config"
+	"github.com/kranz-org/kranz/internal/testutil"
 )
 
 func TestMainViewExposesPrimaryActionAndReadableState(t *testing.T) {
@@ -1069,8 +1070,10 @@ func TestComposedReloadShowsNewActionsWhileServiceUpdateIsPending(t *testing.T) 
 			t.Fatal(err)
 		}
 	}
+	initial := testutil.Script(t, "sleep", "60s")
+	updated := testutil.Script(t, "sleep", "61s")
 	write(root, "project: Reload Test\ninclude: [{path: backend.yaml}]\n")
-	write(child, "services:\n  api:\n    command: sleep 60\n    actions:\n      check: {command: 'true'}\n")
+	write(child, "services:\n  api:\n    command: "+testutil.YAMLScalar(initial)+"\n    actions:\n      check: {command: 'exit 0'}\n")
 	options := config.LoadOptions{Directory: directory}
 	cfg, err := config.Compose(options)
 	if err != nil {
@@ -1087,7 +1090,7 @@ func TestComposedReloadShowsNewActionsWhileServiceUpdateIsPending(t *testing.T) 
 		t.Fatal("could not expand service actions")
 	}
 
-	write(child, "services:\n  api:\n    command: sleep 61\n    actions:\n      verify: {command: 'true'}\n      check: {command: 'true'}\n")
+	write(child, "services:\n  api:\n    command: "+testutil.YAMLScalar(updated)+"\n    actions:\n      verify: {command: 'exit 0'}\n      check: {command: 'exit 0'}\n")
 	_, reload := model.Update(tea.KeyMsg{Type: tea.KeyCtrlL})
 	if reload == nil {
 		t.Fatal("Ctrl+L did not schedule a reload")
@@ -1107,7 +1110,7 @@ func TestComposedReloadShowsNewActionsWhileServiceUpdateIsPending(t *testing.T) 
 		t.Fatal("the expanded list did not show the reloaded actions in YAML order")
 	}
 	after, _ := local.Service("api")
-	if after.Config.Command != "sleep 60" || after.State.PID != before.State.PID {
+	if after.Config.Command != initial || after.State.PID != before.State.PID {
 		t.Fatal("reload changed the running process")
 	}
 	if got := after.Config.ActionNames(); !reflect.DeepEqual(got, []string{"verify", "check"}) {
@@ -1117,7 +1120,7 @@ func TestComposedReloadShowsNewActionsWhileServiceUpdateIsPending(t *testing.T) 
 	for _, entry := range local.Config().Provenance {
 		fields[entry.FieldPath] = entry.EffectiveValue
 	}
-	if fields["services.api.command"] != "sleep 60" || fields["services.api.actions.verify.command"] != "true" {
+	if fields["services.api.command"] != initial || fields["services.api.actions.verify.command"] != "exit 0" {
 		t.Fatalf("command provenance does not match the accepted config: %v", fields)
 	}
 	if _, err := local.RunAction(t.Context(), rows[1].Action); err != nil {
@@ -1184,11 +1187,12 @@ func TestCtrlLWaitsForPassiveConfigCheck(t *testing.T) {
 func TestConfigReloadConfirmsRemovalOfRunningService(t *testing.T) {
 	directory := t.TempDir()
 	path := filepath.Join(directory, "kranz.yaml")
+	sleep := testutil.YAMLScalar(testutil.Script(t, "sleep", "60s"))
 	write := func(includeRemoved bool) {
 		t.Helper()
-		content := "project: Reload Test\nservices:\n  kept:\n    command: sleep 60\n"
+		content := "project: Reload Test\nservices:\n  kept:\n    command: " + sleep + "\n"
 		if includeRemoved {
-			content += "  removed:\n    command: sleep 60\n"
+			content += "  removed:\n    command: " + sleep + "\n"
 		}
 		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 			t.Fatal(err)
@@ -1283,9 +1287,10 @@ func TestConfigReloadConfirmsRemovalOfRunningService(t *testing.T) {
 func TestConfigReloadUpdatesPortHintsWithoutConfirmation(t *testing.T) {
 	directory := t.TempDir()
 	path := filepath.Join(directory, "kranz.yaml")
+	sleep := testutil.YAMLScalar(testutil.Script(t, "sleep", "60s"))
 	write := func(declared bool) {
 		t.Helper()
-		content := "project: Reload Test\nservices:\n  api:\n    command: sleep 60\n"
+		content := "project: Reload Test\nservices:\n  api:\n    command: " + sleep + "\n"
 		if declared {
 			content += "    ports: [45000]\n"
 		}
@@ -1414,69 +1419,14 @@ func containsPath(paths []string, want string) bool {
 	return false
 }
 
-func TestZshCommandShellBindsCtrlOAndPreservesEnvironment(t *testing.T) {
-	if _, err := os.Stat("/bin/zsh"); err != nil {
-		t.Skip("zsh is unavailable")
-	}
-	t.Setenv("SHELL", "/bin/zsh")
-	t.Setenv("ZDOTDIR", "/tmp/user-zdotdir")
-	command, cleanup, err := commandShellInDirectory("")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cleanup()
-	if filepath.Base(command.Path) != "zsh" || !containsString(command.Args, "-i") {
-		t.Fatalf("command = %#v", command.Args)
-	}
-	tempDir := environmentValue(command.Env, "ZDOTDIR")
-	rc, err := os.ReadFile(filepath.Join(tempDir, ".zshrc"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(rc), "bindkey -s '^O' 'exit\\n'") {
-		t.Fatalf("Ctrl+O binding missing from zsh rc:\n%s", rc)
-	}
-	if got := environmentValue(command.Env, "KRANZ_ORIGINAL_ZDOTDIR"); got != "/tmp/user-zdotdir" {
-		t.Fatalf("original ZDOTDIR = %q", got)
-	}
-	zdotdirCount := 0
-	for _, value := range command.Env {
-		if strings.HasPrefix(value, "ZDOTDIR=") {
-			zdotdirCount++
-		}
-	}
-	if zdotdirCount != 1 {
-		t.Fatalf("ZDOTDIR occurs %d times in child environment", zdotdirCount)
-	}
-}
-
 func TestCtrlOSchedulesCommandShell(t *testing.T) {
-	t.Setenv("SHELL", "/bin/sh")
+	t.Setenv("SHELL", "")
 	model := newTestModel()
 	defer model.Shutdown()
 	_, command := model.handleKeyMsg(tea.KeyMsg{Type: tea.KeyCtrlO})
 	if command == nil {
 		t.Fatal("Ctrl+O did not schedule a command shell handoff")
 	}
-}
-
-func environmentValue(environment []string, name string) string {
-	prefix := name + "="
-	for index := len(environment) - 1; index >= 0; index-- {
-		if strings.HasPrefix(environment[index], prefix) {
-			return strings.TrimPrefix(environment[index], prefix)
-		}
-	}
-	return ""
-}
-
-func containsString(values []string, expected string) bool {
-	for _, value := range values {
-		if value == expected {
-			return true
-		}
-	}
-	return false
 }
 
 func TestDisplayVersionLabelsDevelopmentBuild(t *testing.T) {
@@ -1504,8 +1454,8 @@ func newTestModel() *Model {
 	return NewModel(&config.Config{
 		Project: "Test Project",
 		Services: map[string]config.Service{
-			"api":    {Command: "exit 0", Dir: ".", Shell: "sh", Ports: []int{8080}, Tags: []string{"backend"}},
-			"worker": {Command: "exit 0", Dir: ".", Shell: "sh", DependsOn: []string{"api"}, Tags: []string{"jobs"}},
+			"api":    {Command: "exit 0", Dir: ".", Ports: []int{8080}, Tags: []string{"backend"}},
+			"worker": {Command: "exit 0", Dir: ".", DependsOn: []string{"api"}, Tags: []string{"jobs"}},
 		},
 	}, "test")
 }

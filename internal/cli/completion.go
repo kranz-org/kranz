@@ -13,7 +13,7 @@ import (
 // keystroke it saved.
 
 // CompletionShells lists the shells Completion can generate for.
-func CompletionShells() []string { return []string{"bash", "zsh", "fish"} }
+func CompletionShells() []string { return []string{"bash", "zsh", "fish", "powershell"} }
 
 // Completion renders a completion script for one shell.
 func Completion(tree *Command, shell string) (string, error) {
@@ -24,6 +24,8 @@ func Completion(tree *Command, shell string) (string, error) {
 		return zshCompletion(tree), nil
 	case "fish":
 		return fishCompletion(tree), nil
+	case "powershell":
+		return powershellCompletion(tree), nil
 	default:
 		return "", &Error{
 			Code:     "invalid_arguments",
