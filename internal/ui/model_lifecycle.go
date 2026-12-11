@@ -53,7 +53,8 @@ func (m *Model) handleLifecycleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			return m, nil, true
 		}
 		if key.Matches(msg, m.keys.Select) || key.Matches(msg, m.keys.ForceStart) || key.Matches(msg, m.keys.Toggle) ||
-			key.Matches(msg, m.keys.Restart) || key.Matches(msg, m.keys.ForceRestart) || key.Matches(msg, m.keys.SelectDeps) {
+			key.Matches(msg, m.keys.Restart) || key.Matches(msg, m.keys.ForceRestart) ||
+			key.Matches(msg, m.keys.SelectDeps) || key.Matches(msg, m.keys.SelectDependents) {
 			return m, nil, true
 		}
 	}
@@ -71,10 +72,16 @@ func (m *Model) handleLifecycleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		m.toggleAllSelection()
 		return m, nil, true
 	case key.Matches(msg, m.keys.SelectDeps):
-		m.toggleFocusedServiceWithDependencies()
+		m.selectFocusedServiceGraph(m.dependencyClosure, true)
+		return m, nil, true
+	case key.Matches(msg, m.keys.SelectDependents):
+		m.selectFocusedServiceGraph(m.dependentClosure, false)
+		return m, nil, true
+	case key.Matches(msg, m.keys.ExpandDependents):
+		m.expandSelectionGraph(m.dependentClosure)
 		return m, nil, true
 	case key.Matches(msg, m.keys.ExpandDeps):
-		m.expandSelectionWithDependencies()
+		m.expandSelectionGraph(m.dependencyClosure)
 		return m, nil, true
 	case key.Matches(msg, m.keys.StopAll):
 		names := m.cfg.ServiceNames()

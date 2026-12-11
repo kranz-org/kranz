@@ -1031,7 +1031,7 @@ func TestShiftATogglesFocusedServiceWithDependencies(t *testing.T) {
 	}
 }
 
-func TestShiftEAddsDependenciesOfAllMarkedServices(t *testing.T) {
+func TestShiftQAddsDependenciesOfFocusedAndMarkedServices(t *testing.T) {
 	model := NewModel(&config.Config{Services: map[string]config.Service{
 		"frontend-a": {DependsOn: []string{"backend-a"}, Tags: []string{"frontends"}},
 		"frontend-b": {DependsOn: []string{"backend-b"}, Tags: []string{"frontends"}},
@@ -1041,31 +1041,36 @@ func TestShiftEAddsDependenciesOfAllMarkedServices(t *testing.T) {
 		"worker":     {DependsOn: []string{"backend-a"}},
 	}}, "test")
 	t.Cleanup(func() { _ = model.Shutdown() })
-	expand := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'E'}}
-	_, cmd := model.handleKeyMsg(expand)
-	if cmd != nil || len(model.selected) != 0 {
-		t.Fatal("Shift+E expanded the focused service without an explicit selection")
-	}
-
-	mark := func(name string) {
+	expand := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'Q'}}
+	focus := func(name string) {
 		t.Helper()
 		for index, svc := range model.services {
 			if svc.Name == name {
 				model.moveFocus(index)
-				_, _ = model.handleKeyMsg(tea.KeyMsg{Type: tea.KeySpace})
 				return
 			}
 		}
 		t.Fatalf("missing test service %s", name)
 	}
-	mark("frontend-a")
-	mark("frontend-b")
-	want := nameSet([]string{"frontend-a", "frontend-b", "backend-a", "backend-b", "storage"})
+	focus("frontend-a")
+	_, cmd := model.handleKeyMsg(expand)
+	want := nameSet([]string{"frontend-a", "backend-a", "storage"})
+	if cmd != nil || !maps.Equal(model.selected, want) {
+		t.Fatalf("Shift+Q from empty selection marked %v, want %v", model.selected, want)
+	}
+
+	clear(model.selected)
+	for _, name := range []string{"frontend-a", "frontend-b"} {
+		focus(name)
+		_, _ = model.handleKeyMsg(tea.KeyMsg{Type: tea.KeySpace})
+	}
+	focus("worker")
+	want = nameSet([]string{"frontend-a", "frontend-b", "backend-a", "backend-b", "storage", "worker"})
 
 	for range 2 {
 		_, cmd = model.handleKeyMsg(expand)
 		if cmd != nil || len(model.operations) != 0 || model.mode != ModeNormal || !maps.Equal(model.selected, want) {
-			t.Fatalf("Shift+E should only add the selected services' dependencies, got %v", model.selected)
+			t.Fatalf("Shift+Q should add dependencies from the cursor and marked services, got %v", model.selected)
 		}
 	}
 
@@ -1170,5 +1175,38 @@ func TestSelectedOnlyStartRunsChosenDependenciesFirst(t *testing.T) {
 				t.Errorf("executed order = %q, want %q", got, want)
 			}
 		})
+	}
+}
+
+func TestShiftDAndShiftESelectTransitiveDependents(t *testing.T) {
+	model := NewModel(&config.Config{Services: map[string]config.Service{
+		"storage": {},
+		"api":     {DependsOn: []string{"storage"}},
+		"web":     {DependsOn: []string{"api"}},
+		"worker":  {DependsOn: []string{"api"}},
+		"other":   {},
+	}}, "test")
+	t.Cleanup(func() { _ = model.Shutdown() })
+	for i, service := range model.services {
+		if service.Name == "api" {
+			model.moveFocus(i)
+			break
+		}
+	}
+	want := nameSet([]string{"api", "web", "worker"})
+	_, _ = model.handleKeyMsg(keyMessage("E"))
+	if !maps.Equal(model.selected, want) {
+		t.Fatalf("Shift+E from empty selection marked %v, want %v", model.selected, want)
+	}
+	model.selected = nameSet([]string{"other"})
+	_, _ = model.handleKeyMsg(keyMessage("D"))
+	if !maps.Equal(model.selected, want) {
+		t.Fatalf("Shift+D selected %v, want %v", model.selected, want)
+	}
+	model.selected = nameSet([]string{"storage", "other"})
+	want = nameSet([]string{"storage", "api", "web", "worker", "other"})
+	_, _ = model.handleKeyMsg(keyMessage("E"))
+	if !maps.Equal(model.selected, want) || len(model.operations) != 0 {
+		t.Fatalf("Shift+E selected %v, want %v without starting services", model.selected, want)
 	}
 }

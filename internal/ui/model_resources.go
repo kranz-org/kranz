@@ -423,6 +423,11 @@ func (m *Model) handleResourceKeys(msg tea.KeyMsg) tea.Cmd {
 		}
 	case key.Matches(msg, m.keys.Open):
 		return m.drillResource()
+	case key.Matches(msg, m.keys.ResourceWindowPrevious) && state.showDetail():
+		state.detailWindow = (state.detailWindow + len(resourceDetailWindows) - 1) % len(resourceDetailWindows)
+		if !state.paused || !state.snapshot.AsOf.IsZero() {
+			return m.queryResources(false)
+		}
 	case msg.String() == "w" && state.showDetail():
 		state.detailWindow = (state.detailWindow + 1) % len(resourceDetailWindows)
 		if !state.paused || !state.snapshot.AsOf.IsZero() {
@@ -437,6 +442,9 @@ func (m *Model) handleResourceKeys(msg tea.KeyMsg) tea.Cmd {
 		}
 		state.resetLocation(resourceLocation{all: true, group: group})
 		return m.queryResources(true)
+	case key.Matches(msg, m.keys.ResourceRefreshPrevious):
+		state.refresh = (state.refresh + len(resourceIntervals) - 1) % len(resourceIntervals)
+		return m.queryResources(false)
 	case msg.String() == "r":
 		state.refresh = (state.refresh + 1) % len(resourceIntervals)
 		return m.queryResources(false)

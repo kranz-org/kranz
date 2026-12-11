@@ -136,7 +136,9 @@ func helpSections() []helpSection {
 				{"Space", "Select or unselect a service or tag"},
 				{"a", "Select or clear all services"},
 				{"Shift+A", "Select the focused service and its dependencies. Clear if that exact set is selected."},
-				{"Shift+E", "Add all dependencies of the selected services to the selection"},
+				{"Shift+D", "Select the focused service and all its dependents"},
+				{"Shift+Q", "Add the focused service and dependencies of focused or selected services"},
+				{"Shift+E", "Add the focused service and dependents of focused or selected services"},
 				{"Shift+T", "Clear selected tags"},
 			}},
 		}},
@@ -187,8 +189,8 @@ func helpSections() []helpSection {
 			}},
 			{title: "Live updates and charts", entries: []helpEntry{
 				{"Space", "Pause or resume live resource updates"},
-				{"w", "Cycle the resource history window (1m / 2m / 5m / 10m / 1h)"},
-				{"r", "Cycle the refresh interval (1 / 2 / 5 / 10 seconds)"},
+				{"w / Shift+W", "Cycle the resource history window (1m / 2m / 5m / 10m / 1h) forward or backward"},
+				{"r / Shift+R", "Cycle the refresh interval (1 / 2 / 5 / 10 seconds) forward or backward"},
 			}},
 			{title: "Filter and sort", entries: []helpEntry{
 				{"f", "Toggle active-only filtering in a service list"},
