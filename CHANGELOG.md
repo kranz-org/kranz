@@ -4,16 +4,24 @@ All notable changes to Kranz are documented here. The project follows [Semantic 
 
 ## [Unreleased]
 
-### Changed
-
-- Add dependencies with `Shift+Q` (previously `Shift+E`) and dependents with
-  `Shift+E`. Both use the focused service and any marked services as starting
-  points. `Shift+D` selects the focused service and its dependents.
+## [0.22.0] - 2026-12-11
 
 ### Added
 
+- Native Windows support with ZIP archives for x64 and ARM64. The Windows
+  build supports the TUI, CLI, local background runtimes, listener discovery,
+  and process and resource inspection.
+- PowerShell tab completion via `kranz completion powershell`.
+- `Shift+D` selects the focused service and its direct and transitive
+  dependents.
 - In Resources, `Shift+W` selects the previous chart window and `Shift+R`
   selects the previous refresh interval.
+
+### Changed
+
+- Add dependencies with `Shift+Q` (previously `Shift+E`). `Shift+E` now adds
+  dependents. Both use the focused service and any marked services as starting
+  points, preserving existing marks.
 
 ## [0.21.1] - 2026-12-09
 
@@ -1199,7 +1207,8 @@ artifacts.
 - Explicit global-user and project-config save destinations in the live theme picker.
 - Native compatibility for common Process Compose configurations.
 
-[Unreleased]: https://github.com/kranz-org/kranz/compare/v0.21.1...HEAD
+[Unreleased]: https://github.com/kranz-org/kranz/compare/v0.22.0...HEAD
+[0.22.0]: https://github.com/kranz-org/kranz/compare/v0.21.1...v0.22.0
 [0.21.1]: https://github.com/kranz-org/kranz/compare/v0.21.0...v0.21.1
 [0.21.0]: https://github.com/kranz-org/kranz/compare/v0.20.1...v0.21.0
 [0.20.1]: https://github.com/kranz-org/kranz/compare/v0.20.0...v0.20.1
