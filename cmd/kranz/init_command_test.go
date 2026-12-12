@@ -314,3 +314,22 @@ func TestInitRejectsUnknownArguments(t *testing.T) {
 		t.Fatalf("exit = %d, stderr = %q", code, stderr.String())
 	}
 }
+
+func TestInitInvalidOutputPreservesOriginal(t *testing.T) {
+	withoutTerminal(t)
+	t.Setenv("KRANZ_TEST_EMPTY_COMMAND", "")
+	dir := t.TempDir()
+	path := filepath.Join(dir, "kranz.yaml")
+	original := "project: Original\nservices:\n  api:\n    command: sleep 1\n"
+	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := execute([]string{"-C", dir, "init", "--force", "--yes", "--service", "worker", "--command", "${KRANZ_TEST_EMPTY_COMMAND}"}, &stdout, &stderr)
+	if code != kranzcli.ExitConfig {
+		t.Fatalf("expected config error, got %d", code)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != original {
+		t.Fatalf("original config lost: %v", err)
+	}
+}
