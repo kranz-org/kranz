@@ -1,11 +1,12 @@
 package runtime
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
-	"sync"
+	"time"
 )
 
 // codec serializes envelopes over one connection as length-prefixed frames.
@@ -14,14 +15,20 @@ import (
 type codec struct {
 	conn    net.Conn
 	version int
-	writeMu sync.Mutex
+	writing chan struct{}
 }
 
 func newCodec(conn net.Conn) *codec {
-	return &codec{conn: conn, version: protocolVersion}
+	return &codec{conn: conn, version: protocolVersion, writing: make(chan struct{}, 1)}
 }
 
 func (c *codec) send(msg envelope) error {
+	return c.sendContext(context.Background(), msg)
+}
+
+// sendContext bounds both queueing and writing. Only the current writer
+// owns the connection's write deadline. Handshake deadlines stay intact.
+func (c *codec) sendContext(ctx context.Context, msg envelope) error {
 	if msg.V == 0 {
 		msg.V = c.version
 	}
@@ -29,8 +36,32 @@ func (c *codec) send(msg envelope) error {
 	if err != nil {
 		return fmt.Errorf("marshal envelope: %w", err)
 	}
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
+	select {
+	case c.writing <- struct{}{}:
+		defer func() { <-c.writing }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if ctx.Done() != nil {
+		interrupted := make(chan struct{})
+		stop := context.AfterFunc(ctx, func() {
+			if err := c.conn.SetWriteDeadline(time.Now()); err != nil {
+				_ = c.conn.Close()
+			}
+			close(interrupted)
+		})
+		defer func() {
+			if !stop() {
+				<-interrupted
+				if err := c.conn.SetWriteDeadline(time.Time{}); err != nil {
+					_ = c.conn.Close()
+				}
+			}
+		}()
+	}
 	err = writeFrame(c.conn, payload)
 	if errors.Is(err, errFramePayloadTooBig) && (msg.Type == messageResponse || msg.Type == messageError) {
 		// No bytes have been written. Reply with a small error instead of
@@ -45,6 +76,9 @@ func (c *codec) send(msg envelope) error {
 	if err != nil && !errors.Is(err, errFramePayloadTooBig) {
 		// A partial frame cannot be recovered on this stream.
 		_ = c.conn.Close()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 	}
 	return err
 }
