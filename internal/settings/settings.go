@@ -56,6 +56,24 @@ func Load(path string) (Settings, error) {
 
 // Save writes settings atomically with user-only permissions.
 func Save(path string, value Settings) error {
+	return withLock(path, func() error { return save(path, value) })
+}
+
+// SaveAppearance updates just the display preferences. A running TUI may
+// have loaded its log command long before this edit.
+func SaveAppearance(path string, value Settings) error {
+	return withLock(path, func() error {
+		current, err := Load(path)
+		if err != nil {
+			return err
+		}
+		current.Theme, current.Accent = value.Theme, value.Accent
+		current.Background, current.ColorMode = value.Background, value.ColorMode
+		return save(path, current)
+	})
+}
+
+func withLock(path string, write func() error) error {
 	if path == "" {
 		return errors.New("settings path is empty")
 	}
@@ -63,6 +81,20 @@ func Save(path string, value Settings) error {
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return fmt.Errorf("create settings directory: %w", err)
 	}
+	// Lock a stable sibling because replacement changes the settings inode.
+	lock, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return fmt.Errorf("open settings lock: %w", err)
+	}
+	defer func() { _ = lock.Close() }()
+	if err := lockSettings(lock); err != nil {
+		return fmt.Errorf("lock settings: %w", err)
+	}
+	return write()
+}
+
+func save(path string, value Settings) error {
+	directory := filepath.Dir(path)
 	data, err := yaml.Marshal(value)
 	if err != nil {
 		return fmt.Errorf("encode settings: %w", err)
