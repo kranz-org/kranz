@@ -9,6 +9,7 @@
     <summary>Keyboard-first local service orchestrator with a terminal UI.</summary>
     <description>Kranz starts, supervises, and inspects the services of one project from a single configuration file. This package installs the portable Kranz CLI and TUI on Windows x64 and ARM64.</description>
     <projectUrl>https://kranz-org.github.io/kranz/</projectUrl>
+    <iconUrl>https://kranz-org.github.io/kranz/logo-mark.svg</iconUrl>
     <packageSourceUrl>https://github.com/kranz-org/kranz/tree/main/packaging/chocolatey</packageSourceUrl>
     <projectSourceUrl>https://github.com/kranz-org/kranz</projectSourceUrl>
     <docsUrl>https://kranz-org.github.io/kranz/guide/installation</docsUrl>
