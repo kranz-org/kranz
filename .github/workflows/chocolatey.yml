@@ -1,0 +1,105 @@
+name: Chocolatey package
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published stable GitHub release tag, such as v0.22.1
+        required: true
+        type: string
+      publish:
+        description: Submit the tested package to Chocolatey Community
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chocolatey-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: github.repository == 'kranz-org/kranz'
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build package for the published release
+        id: package
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:RELEASE_TAG -cnotmatch '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
+              throw 'Use a stable release tag of the form vMAJOR.MINOR.PATCH.'
+          }
+          $version = $env:RELEASE_TAG.Substring(1)
+          $staging = Join-Path $env:RUNNER_TEMP 'kranz-chocolatey'
+          Copy-Item packaging/chocolatey -Destination $staging -Recurse
+          gh release download $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --pattern checksums.txt --dir $staging
+          $scriptPath = Join-Path $staging 'tools/chocolateyInstall.ps1'
+          $installer = Get-Content $scriptPath -Raw
+          $checksums = Get-Content (Join-Path $staging 'checksums.txt')
+          foreach ($archive in @(
+              @{ Architecture = 'x86_64'; Placeholder = '__SHA256_X64__' },
+              @{ Architecture = 'arm64'; Placeholder = '__SHA256_ARM64__' }
+          )) {
+              $filename = "kranz_${version}_Windows_$($archive.Architecture).zip"
+              $pattern = '^([0-9a-fA-F]{64})\s+' + [regex]::Escape($filename) + '$'
+              $entries = @($checksums -match $pattern)
+              if ($entries.Count -ne 1) {
+                  throw "Expected one SHA-256 checksum for $filename."
+              }
+              $checksum = [regex]::Match($entries[0], $pattern).Groups[1].Value
+              $installer = $installer.Replace($archive.Placeholder, $checksum)
+          }
+          Set-Content $scriptPath $installer -Encoding utf8NoBOM
+          Copy-Item LICENSE (Join-Path $staging 'tools/LICENSE.txt')
+          choco pack (Join-Path $staging 'kranz.nuspec') --version $version --outputdirectory $staging
+          "path=$(Join-Path $staging "kranz.$version.nupkg")" >> $env:GITHUB_OUTPUT
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Test package install and uninstall
+        shell: pwsh
+        env:
+          PACKAGE_PATH: ${{ steps.package.outputs.path }}
+          PACKAGE_VERSION: ${{ steps.package.outputs.version }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          choco install kranz --version $env:PACKAGE_VERSION --source (Split-Path $env:PACKAGE_PATH) --yes --no-progress
+          $versionOutput = kranz --version
+          if ($versionOutput -notmatch [regex]::Escape($env:PACKAGE_VERSION)) {
+              throw "Unexpected Kranz version: $versionOutput"
+          }
+          choco uninstall kranz --yes --no-progress
+          if (Get-Command kranz -ErrorAction SilentlyContinue) {
+              throw 'Kranz is still available on PATH after uninstall.'
+          }
+
+      - name: Retain the verified package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: chocolatey-kranz-${{ steps.package.outputs.version }}
+          path: ${{ steps.package.outputs.path }}
+          if-no-files-found: error
+
+      - name: Submit to Chocolatey Community
+        if: inputs.publish && github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          PACKAGE_PATH: ${{ steps.package.outputs.path }}
+          CHOCOLATEY_API_KEY: ${{ secrets.CHOCOLATEY_API_KEY }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if (-not $env:CHOCOLATEY_API_KEY) {
+              throw 'The CHOCOLATEY_API_KEY repository secret is required.'
+          }
+          choco push $env:PACKAGE_PATH --source https://push.chocolatey.org/ --api-key $env:CHOCOLATEY_API_KEY
