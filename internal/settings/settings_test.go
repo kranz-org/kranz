@@ -56,3 +56,31 @@ func TestSaveAndLoadSettings(t *testing.T) {
 		t.Fatalf("settings permissions = %o, want 600", info.Mode().Perm())
 	}
 }
+
+func TestAppearancePreservesNewLogCommand(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.yaml")
+	latest := Settings{Logs: &config.LogCommandConfig{Command: "cat"}, Accent: "theme"}
+	if err := Save(path, latest); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveAppearance(path, Settings{Theme: "auto"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(path)
+	if err != nil || got.Theme != "auto" || got.Accent != "" || !reflect.DeepEqual(got.Logs, latest.Logs) {
+		t.Fatalf("unexpected settings %+v: %v", got, err)
+	}
+}
+
+func TestSettingsWritersRespectLock(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.yaml")
+	err := withLock(path, func() error {
+		if SaveAppearance(path, Settings{}) == nil || Save(path, Settings{}) == nil {
+			t.Fatal("concurrent write accepted")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

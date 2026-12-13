@@ -804,5 +804,5 @@ func (m *Model) persistSettings() error {
 	if m.settingsPath == "" {
 		return nil
 	}
-	return usersettings.Save(m.settingsPath, m.userSettings)
+	return usersettings.SaveAppearance(m.settingsPath, m.userSettings)
 }

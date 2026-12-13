@@ -23,6 +23,8 @@ import (
 // expected path.
 const cancelGrace = 5 * time.Second
 
+const requestWriteTimeout = 5 * time.Second
+
 // Client implements app.API by encoding each call as a request over one
 // persistent connection to a Supervisor and decoding the response. A
 // delivery surface cannot tell a Client from a Local except by how it was
@@ -257,7 +259,10 @@ func (c *Client) roundTrip(ctx context.Context, method string, reqBody []byte) (
 		c.pendingMu.Unlock()
 	}()
 
-	if err := c.c.send(envelope{Type: messageRequest, ID: id, Method: method, Body: reqBody}); err != nil {
+	writeCtx, stopWrite := context.WithTimeout(ctx, requestWriteTimeout)
+	err := c.c.sendContext(writeCtx, envelope{Type: messageRequest, ID: id, Method: method, Body: reqBody})
+	stopWrite()
+	if err != nil {
 		return nil, fmt.Errorf("send %s: %w", method, err)
 	}
 
@@ -274,7 +279,9 @@ func (c *Client) roundTrip(ctx context.Context, method string, reqBody []byte) (
 		}
 		return nil, fmt.Errorf("connection lost: %w", net.ErrClosed)
 	case <-ctx.Done():
-		_ = c.c.send(envelope{Type: messageCancel, ID: id})
+		grace, stop := context.WithTimeout(context.Background(), cancelGrace)
+		defer stop()
+		_ = c.c.sendContext(grace, envelope{Type: messageCancel, ID: id})
 		if method == methodQueryLogs {
 			// This read has no side effects to reconcile. Older supervisors can
 			// lose an oversized response, including the cancellation reply.
@@ -285,7 +292,7 @@ func (c *Client) roundTrip(ctx context.Context, method string, reqBody []byte) (
 			return decodeReply(reply)
 		case <-c.done:
 			return nil, fmt.Errorf("connection lost: %w", net.ErrClosed)
-		case <-time.After(cancelGrace):
+		case <-grace.Done():
 			return nil, ctx.Err()
 		}
 	}

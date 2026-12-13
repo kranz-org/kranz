@@ -228,22 +228,21 @@ func runInit(globals kranzcli.GlobalOptions, args []string, stdout io.Writer) er
 		}
 	}
 
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-		return err
-	}
-	if err := config.WriteFileAtomically(target, []byte(rendered)); err != nil {
-		return err
-	}
-	// A written file that does not load is worse than no file, so success is
-	// only reported after the loader has accepted what was just written.
-	cfg, err := config.LoadFiles([]string{target})
+	data := []byte(rendered)
+	cfg, err := config.LoadBytes(target, data)
 	if err != nil {
 		return &kranzcli.Error{
 			Code:     "invalid_config",
-			Message:  fmt.Sprintf("%s was written but does not load", relativeTo(directory, target)),
+			Message:  fmt.Sprintf("%s was not written because the generated configuration is invalid", relativeTo(directory, target)),
 			ExitCode: kranzcli.ExitConfig,
 			Cause:    err,
 		}
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return err
+	}
+	if err := config.WriteFileAtomically(target, data); err != nil {
+		return err
 	}
 	if globals.Output == kranzcli.OutputJSON {
 		reportedPath := target
