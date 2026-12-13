@@ -137,6 +137,66 @@ jobs:
           git -C tap commit -m "kranz ${GITHUB_REF_NAME}"
           git -C tap push
 
+  cloudsmith:
+    name: Publish ${{ matrix.format }} (${{ matrix.arch }}) to Cloudsmith
+    if: ${{ github.repository == 'kranz-org/kranz' && !contains(github.ref_name, '-') }}
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        format: [deb, rpm]
+        arch: [amd64, arm64]
+    env:
+      CLOUDSMITH_REPOSITORY: kranz/packages
+      PACKAGE_FORMAT: ${{ matrix.format }}
+      PACKAGE_ARCH: ${{ matrix.arch }}
+    steps:
+      - name: Download and verify the published package
+        id: package
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          package="kranz_${GITHUB_REF_NAME#v}_linux_${PACKAGE_ARCH}.${PACKAGE_FORMAT}"
+          gh release download "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" \
+            --pattern "${package}" --pattern checksums.txt
+          checksum=$(awk -v package="${package}" '$2 == package { print $1 }' checksums.txt)
+          actual_checksum=$(sha256sum "${package}")
+          if [[ "${checksum}" != "${actual_checksum%% *}" ]]; then
+            echo "::error::SHA-256 verification failed for ${package}"
+            exit 1
+          fi
+          echo "filename=${package}" >> "${GITHUB_OUTPUT}"
+          echo "source_tag=sha-${checksum:0:24}" >> "${GITHUB_OUTPUT}"
+
+      - name: Authenticate to Cloudsmith
+        uses: cloudsmith-io/cloudsmith-cli-action@588ab68e633b5d891e63f9135ec265c053f2fedf # v3.5.1
+        with:
+          oidc-namespace: kranz
+          oidc-service-slug: github-actions-34kr
+          verify-auth: true
+
+      - name: Publish and wait for synchronization
+        env:
+          PACKAGE_FILE: ${{ steps.package.outputs.filename }}
+          SOURCE_TAG: ${{ steps.package.outputs.source_tag }}
+        run: |
+          # Use the release artifact's checksum because Cloudsmith can sign the uploaded RPM.
+          packages=$(cloudsmith list packages "${CLOUDSMITH_REPOSITORY}" -F json \
+            -q "tag:^${SOURCE_TAG}$ AND status:completed")
+          published_count=$(jq '.data | length' <<< "${packages}")
+          if [[ "${published_count}" -gt 0 ]]; then
+            echo "${PACKAGE_FILE} is already synchronized."
+            exit 0
+          fi
+
+          cloudsmith push "${PACKAGE_FORMAT}" "${CLOUDSMITH_REPOSITORY}/any-distro/any-version" \
+            "${PACKAGE_FILE}" --tags "${SOURCE_TAG}"
+
   attest:
     name: Attest release archives
     needs: release

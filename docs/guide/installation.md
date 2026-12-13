@@ -25,6 +25,16 @@ kranz --version
 
 Homebrew installs a published release archive and verifies its checksum.
 
+## Linux package updates
+
+For releases available in the [Kranz package repository](https://broadcasts.cloudsmith.com/kranz/packages),
+follow the repository setup instructions for your distribution. Once configured,
+install `kranz` with `sudo apt install kranz` or `sudo dnf install kranz` and
+receive updates through your package manager. The direct downloads below also
+support installing a specific release.
+
+[Cloudsmith](https://cloudsmith.com) provides free hosting for the Kranz package repository.
+
 ## Debian and Ubuntu
 
 ```bash
