@@ -4,6 +4,18 @@ All notable changes to Kranz are documented here. The project follows [Semantic 
 
 ## [Unreleased]
 
+## [0.22.1] - 2026-12-13
+
+### Fixed
+
+- Saving appearance settings preserves the current per-service log view
+  and processor preferences.
+- Project configuration files created by Kranz respect the current umask.
+- `kranz init` validates generated configuration before replacing an
+  existing file.
+- Local IPC requests honor write deadlines and cancellation while waiting
+  to write, so a stalled connection cannot block those requests indefinitely.
+
 ## [0.22.0] - 2026-12-11
 
 ### Added
@@ -1207,7 +1219,8 @@ artifacts.
 - Explicit global-user and project-config save destinations in the live theme picker.
 - Native compatibility for common Process Compose configurations.
 
-[Unreleased]: https://github.com/kranz-org/kranz/compare/v0.22.0...HEAD
+[Unreleased]: https://github.com/kranz-org/kranz/compare/v0.22.1...HEAD
+[0.22.1]: https://github.com/kranz-org/kranz/compare/v0.22.0...v0.22.1
 [0.22.0]: https://github.com/kranz-org/kranz/compare/v0.21.1...v0.22.0
 [0.21.1]: https://github.com/kranz-org/kranz/compare/v0.21.0...v0.21.1
 [0.21.0]: https://github.com/kranz-org/kranz/compare/v0.20.1...v0.21.0
