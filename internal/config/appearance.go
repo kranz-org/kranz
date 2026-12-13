@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
@@ -126,21 +127,33 @@ func WriteFileAtomically(path string, data []byte) error {
 	return replaceFileAtomically(path, data)
 }
 
+func preserveProjectMode(file *os.File, previous os.FileInfo) error {
+	// Chmod bypasses umask. Only restore permissions for an existing target.
+	if previous == nil {
+		return nil
+	}
+	return file.Chmod(previous.Mode().Perm())
+}
+
 func replaceFileAtomically(path string, data []byte) error {
-	mode := os.FileMode(0o644)
-	if info, err := os.Stat(path); err == nil {
-		mode = info.Mode().Perm()
-	} else if !os.IsNotExist(err) {
+	info, err := os.Stat(path)
+	if err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("stat project configuration %s: %w", path, err)
 	}
 	directory := filepath.Dir(path)
-	temporary, err := os.CreateTemp(directory, ".kranz-config-*.yaml")
+	var temporary *os.File
+	if info != nil {
+		temporary, err = os.CreateTemp(directory, ".kranz-config-*.yaml")
+	} else {
+		// Let the kernel apply the process umask when creating a new file.
+		temporary, err = os.OpenFile(filepath.Join(directory, ".kranz-config-"+rand.Text()+".yaml"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	}
 	if err != nil {
 		return fmt.Errorf("create temporary project configuration: %w", err)
 	}
 	temporaryPath := temporary.Name()
 	defer os.Remove(temporaryPath)
-	if err := temporary.Chmod(mode); err != nil {
+	if err := preserveProjectMode(temporary, info); err != nil {
 		_ = temporary.Close()
 		return fmt.Errorf("preserve project configuration permissions: %w", err)
 	}

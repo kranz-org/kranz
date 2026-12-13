@@ -41,6 +41,21 @@ func LoadFiles(paths []string) (*Config, error) {
 		}
 		merged.Paths = append(merged.Paths, path)
 	}
+	return finalizeConfig(merged)
+}
+
+// LoadBytes interprets a proposed file exactly as if it were at path,
+// including format detection, relative paths and the adjacent .env file.
+func LoadBytes(path string, data []byte) (*Config, error) {
+	cfg, err := parseFile(path, path, data)
+	if err != nil {
+		return nil, err
+	}
+	cfg.Paths = append(cfg.Paths, path)
+	return finalizeConfig(cfg)
+}
+
+func finalizeConfig(merged *Config) (*Config, error) {
 	merged.Defaults.Env = mergeStringMap(merged.dotenvEnv, merged.Defaults.Env)
 	if err := applyDefaults(merged); err != nil {
 		return nil, err
@@ -57,6 +72,10 @@ func loadFile(path, basePath string) (*Config, error) {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
 
+	return parseFile(path, basePath, data)
+}
+
+func parseFile(path, basePath string, data []byte) (*Config, error) {
 	dotenvPath := filepath.Join(filepath.Dir(basePath), ".env")
 	dotenv, err := readDotEnv(dotenvPath)
 	if err != nil {
