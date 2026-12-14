@@ -5,7 +5,7 @@
 <h1 align="center">Kranz</h1>
 
 <p align="center">
-  <strong>A keyboard-first local service orchestrator with a focused terminal UI.</strong>
+  <strong>Run your local dev stack from the terminal. Let your coding agent join it.</strong>
 </p>
 
 <p align="center">
@@ -15,19 +15,17 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/kranz-org/kranz" alt="MIT license"></a>
 </p>
 
-Kranz starts, observes, and stops a local development stack from one terminal.
-It understands dependency order, readiness and liveness, process groups,
-runtime ports, logs, one-shot actions, and detached infrastructure whose life is
-not tied to a local PID.
-
-Each project runtime is owned by a separate user-level supervisor; the TUI,
-CLI, and MCP connect to it as clients. There is no system service or shared
-control plane. Use it for the processes you would otherwise spread across
-terminal tabs, alongside Docker Compose when containers remain the right home
-for infrastructure.
+Kranz is a local service orchestrator. Start your project's services in
+dependency order and inspect their health, ports, and logs from a keyboard-first
+TUI or CLI. Through MCP, a coding agent can check readiness, read logs, and
+restart services in the same running stack you see in the TUI.
 
 <p align="center">
-  <img src="docs/assets/kranz-demo.gif" alt="Kranz editing a parameterized action and switching between runtimes with distinct accents">
+  <img src="docs/assets/mcp-shared-runtime.gif" alt="The Kranz TUI shows the live stack beside an MCP client that restarts the API and waits for readiness.">
+</p>
+
+<p align="center">
+  <a href="docs/examples/mcp-shared-runtime.md">Try the shared-runtime demo</a>
 </p>
 
 ## TUI, CLI, and MCP
@@ -39,8 +37,10 @@ Kranz exposes each runtime through three views:
 - **CLI** — the terminal and scripting view, including stable JSON results;
 - **MCP** — the coding-agent view over the same application operations.
 
-They use the same supervisor. A service restarted by a command or coding agent
-changes immediately in the open TUI; none of these views starts a second stack.
+Each project runtime has a user-level supervisor. A service restarted by a
+command or coding agent updates in the open TUI. Use Kranz for the processes
+you would otherwise spread across terminal tabs, alongside Docker Compose when
+containers remain the right home for infrastructure.
 
 Large workspaces can compose independently runnable repository configs through
 exact includes, globs, or bounded discovery. File-local defaults and relative

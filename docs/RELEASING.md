@@ -100,6 +100,10 @@ gh release download v0.17.0 \
 shasum -a 256 -c checksums.txt
 ```
 
+Once the archives are public, update `productHero.release` in `docs/index.md`
+to the published version without the leading `v`. Publish the docs change and
+check that all six download buttons on the homepage point to that release.
+
 When the optional tap automation is configured, validate the formula in its
 real tap context and install it on a clean machine:
 

@@ -2,7 +2,7 @@ import { defineConfig } from 'vitepress'
 
 export default defineConfig({
   title: 'Kranz',
-  description: 'A keyboard-first local service orchestrator with a focused terminal UI.',
+  description: 'Run your local dev stack from the terminal and let your coding agent join the same running services through MCP.',
   base: '/kranz/',
   cleanUrls: true,
   lastUpdated: true,
@@ -20,6 +20,7 @@ export default defineConfig({
     },
     siteTitle: 'Kranz',
     nav: [
+      { text: 'Download', link: '/#download' },
       { text: 'Guide', link: '/guide/getting-started' },
       { text: 'Reference', link: '/reference/configuration' },
       { text: 'Examples', link: '/examples' },
