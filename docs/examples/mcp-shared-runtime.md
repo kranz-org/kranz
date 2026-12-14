@@ -1,8 +1,9 @@
 # MCP shared-runtime example
 
-This local-only example proves that the CLI and an MCP client operate the same
-Kranz runtime. It starts three harmless Python/shell services on localhost,
-runs one action, reads its numbered result again, and cleans up the session.
+Start a local stack, keep the TUI open, and restart its API through MCP. Watch
+the API and its dependents restart in the TUI while the MCP client waits for
+them to become ready. The recording also shows a migration and how to retrieve
+its result by run number.
 
 <div class="demo-frame">
 
@@ -12,20 +13,36 @@ runs one action, reads its numbered result again, and cleans up the session.
 
 ## Run it
 
-The example uses the `kranz` installed in your `PATH`. From the repository
-root, enter its directory:
+The example uses [Kranz installed in your `PATH`](../guide/installation),
+Python 3, and `/bin/sh`. From the repository root, enter its directory:
 
 ```bash
 cd examples/mcp-shared-runtime
 ```
 
-Then use separate terminals if you want to keep the TUI visible:
+In the first terminal, start the stack and attach the TUI:
 
 ```bash
 kranz up --start -d
-kranz attach                            # terminal 1: TUI
-kranz status                            # terminal 2: CLI
-python3 mcp_client.py status            # terminal 3: MCP
+kranz attach
+```
+
+In a second terminal in the same directory, check readiness and restart the API
+through MCP:
+
+```bash
+kranz status
+python3 mcp_client.py status
+python3 mcp_client.py restart
+```
+
+Watch the first terminal as the API and its dependents restart. The MCP client
+prints the restart targets and the API's new process ID once it is ready. It
+uses the same MCP server that a [coding agent can connect to](../guide/mcp).
+
+To run the migration shown in the recording and shut down the stack:
+
+```bash
 python3 mcp_client.py migrate
 kranz down
 ```
@@ -62,8 +79,9 @@ The recording is built from the same live client and project, with no fixture
 JSON or personal environment data:
 
 ```bash
-make build VERSION=v0.14.0
+make build BIN_DIR=bin/docs-demo
 vhs docs/assets/tapes/mcp-shared-runtime.tape
+ffmpeg -y -ss 8 -i docs/assets/mcp-shared-runtime.gif -frames:v 1 docs/assets/mcp-shared-runtime-still.png
 ```
 
 The smoke evidence is recorded in

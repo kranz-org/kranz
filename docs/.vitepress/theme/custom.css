@@ -44,17 +44,255 @@
   margin: 0;
 }
 
-/* The home page recording is an illustration, not a workspace: cap it so it
-   does not dominate the fold on a wide screen. */
-.demo-frame--hero {
-  max-width: 820px;
-  margin-inline: auto;
-}
-
 .demo-frame img {
   display: block;
   width: 100%;
   margin: 0;
+}
+
+.product-home {
+  display: grid;
+  grid-template-areas: "intro" "downloads" "demo";
+  gap: 24px;
+  align-items: center;
+  max-width: 1280px;
+  margin: 0 auto 36px;
+  padding: 32px clamp(24px, 5vw, 64px) 0;
+}
+
+.product-intro {
+  grid-area: intro;
+}
+
+.product-intro h1 {
+  font-size: clamp(2.125rem, 4vw, 3.375rem);
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.035em;
+}
+
+.product-intro h1 span {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.76em;
+  font-weight: 600;
+  line-height: 1.18;
+}
+
+.product-intro p {
+  max-width: 43ch;
+  margin-top: 18px;
+  color: var(--vp-c-text-2);
+  font-size: 1.0625rem;
+  line-height: 1.6;
+}
+
+.product-actions,
+.product-download-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.product-actions {
+  margin-top: 22px;
+  font-weight: 600;
+}
+
+.product-actions a:not(.product-primary),
+.product-demo figcaption a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.product-actions a:not(.product-primary):hover,
+.product-demo figcaption a:hover {
+  color: var(--vp-c-brand-1);
+}
+
+.product-primary {
+  padding: 9px 14px;
+  border-radius: 7px;
+  background: #0a6c9c;
+  color: #fff;
+}
+
+.product-primary:hover {
+  background: #095e89;
+}
+
+.dark .product-primary {
+  background: #8fdbfa;
+  color: #082438;
+}
+
+.dark .product-primary:hover {
+  background: #a5e3fc;
+}
+
+.product-demo {
+  grid-area: demo;
+}
+
+.product-demo .demo-frame {
+  margin: 0;
+  box-shadow: none;
+}
+
+.product-demo img {
+  height: auto;
+}
+
+.product-demo figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin-top: 8px;
+  color: var(--vp-c-text-2);
+  font-size: 0.875rem;
+}
+
+.product-demo figcaption a {
+  color: var(--vp-c-text-1);
+  font-weight: 550;
+}
+
+.product-downloads {
+  --download-surface: #f5f7fa;
+  --download-button: #dfe9f3;
+  --download-button-hover: #cddff0;
+  --download-text: #1d3148;
+  --download-muted: #435b73;
+  grid-area: downloads;
+  justify-self: center;
+  width: min(100%, 480px);
+  scroll-margin-top: calc(var(--vp-nav-height) + 12px);
+  color: var(--download-text);
+}
+
+.dark .product-downloads {
+  --download-surface: #101821;
+  --download-button: #25374c;
+  --download-button-hover: #34516e;
+  --download-text: #edf5fc;
+  --download-muted: #b6cadd;
+}
+
+.product-download-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  margin-bottom: 16px;
+}
+
+.product-download-heading h2 {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.product-download-heading span {
+  color: var(--download-muted);
+  font-size: 0.8125rem;
+}
+
+.product-download-links a {
+  color: var(--download-muted);
+  font-size: 0.875rem;
+  font-weight: 550;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 50%, transparent);
+  text-underline-offset: 3px;
+}
+
+.product-download-links a:hover {
+  color: var(--download-text);
+}
+
+.product-download-links {
+  margin-top: 16px;
+}
+
+.platform-downloads {
+  display: grid;
+  gap: 10px;
+}
+
+.platform-downloads li {
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--download-surface);
+}
+
+.platform-downloads h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-weight: 650;
+}
+
+.platform-icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+
+.dark .platform-icon--apple {
+  filter: invert(1);
+}
+
+.platform-architectures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.platform-architectures a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 40px;
+  padding-inline: 6px;
+  border-radius: 6px;
+  background: var(--download-button);
+  color: var(--download-text);
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.platform-architectures svg {
+  flex: none;
+}
+
+.platform-architectures a:hover {
+  background: var(--download-button-hover);
+}
+
+.product-home a:focus-visible {
+  outline: 2px solid var(--vp-c-brand-1);
+  outline-offset: 3px;
+}
+
+@media (min-width: 960px) {
+  .product-downloads {
+    width: min(100%, 864px);
+  }
+
+  .platform-downloads {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .product-home {
+    grid-template-areas: "intro demo" "downloads downloads";
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: 30px clamp(28px, 4vw, 56px);
+    padding-top: 42px;
+  }
 }
 
 .vp-doc img[src*="/diagrams/"] {

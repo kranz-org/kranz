@@ -1,57 +1,33 @@
 ---
 layout: home
 
-hero:
-  name: Kranz
-  text: Your local services, under control
-  tagline: Operate one live local stack through a keyboard-first TUI, a complete CLI, or MCP tools for coding agents.
-  image:
-    light: /logo-light.svg
-    dark: /logo.svg
-    alt: Kranz service network logo
-  actions:
-    - theme: brand
-      text: Get started
-      link: /guide/getting-started
-    - theme: alt
-      text: Installation
-      link: /guide/installation
-    - theme: alt
-      text: Configuration
-      link: /guide/configuration
-    - theme: alt
-      text: View on GitHub
-      link: https://github.com/kranz-org/kranz
+productHero:
+  title: One local stack.
+  titleContinuation: For you and your agent.
+  summary: Your terminal and coding agent work with the same running development stack. Both can read its logs, check readiness, and restart services.
+  demoAlt: Kranz TUI beside an MCP client restarting the API and waiting for readiness.
+  release: '0.22.1'
 
 features:
-  - title: Lifecycle, not terminal tabs
-    details: Dependency-aware start and reverse-order stop for local processes and detached external resources.
-  - title: State you can trust
-    details: Separate readiness, liveness, lifecycle status, runtime port discovery, and explicit unknown state.
-  - title: Operations beside services
-    details: Run migrations, builds, checks, and project actions with captured output, timeout, and confirmation.
-  - title: One action, typed inputs
-    details: Replace copied commands with checkbox, choice, text, and number parameters shared by TUI, CLI, MCP, and prerequisites.
-  - title: One MCP server, shared live runtimes
-    details: Register once, address any project per call, and let agents operate the same supervisor visible in TUI and CLI.
-  - title: Runs keep their evidence
-    details: Address service and action executions by stable number, then inspect bounded logs, status, duration, cause, and provenance.
-  - title: Bring your existing config
-    details: Start with a Procfile, a supported Process Compose file, or native Kranz YAML when you need the full model.
-  - title: Independent by design
-    details: Keep project runtimes alive across client disconnects and switch between them in one TUI, without a global daemon or second control plane.
+  - title: Start services in order
+    details: Use a Procfile, a supported Process Compose file, or Kranz YAML. Start dependencies first and wait for readiness where configured.
+  - title: See what is running
+    details: Inspect health, discovered ports, logs, and past runs from the TUI, CLI, or MCP. The stack keeps running when you detach.
+  - title: Run project tasks
+    details: Keep migrations, builds, and checks beside your services. Set inputs and timeouts, then come back to the saved output.
 ---
 
-<div class="demo-frame demo-frame--hero">
+## When your stack spans several terminals
 
-![Kranz editing a parameterized action and switching to a runtime with a different theme accent](./assets/kranz-demo.gif)
-
-</div>
+You’ve changed the API and need to see whether the web app and worker still
+work with it. In Kranz, your agent can read the API’s logs, restart it, and wait
+for it to become ready. Your open TUI shows the same restart and the port the
+API is listening on. You can then test the change against the stack that’s
+already running.
 
 ## Kranz in one minute
 
-Your project probably has a web app, an API, a worker, a database, and a few
-commands you run by hand. Kranz turns those pieces into one local workspace:
+Start a service and its dependencies in the TUI.
 
 1. open Kranz in the project directory;
 2. select the service you need;
