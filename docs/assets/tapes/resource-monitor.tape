@@ -1,4 +1,4 @@
-# Build first: make build BIN_DIR=bin/docs-demo VERSION=0.20.1
+# Build first: make build BIN_DIR=bin/docs-demo VERSION=0.23.0
 # Regenerate from the repository root: vhs docs/assets/tapes/resource-monitor.tape
 Output docs/assets/resource-monitor.gif
 
@@ -31,18 +31,23 @@ Sleep 1s
 Show
 
 # The live table shows CPU, RSS, process counts, and service states.
-Sleep 4s
+Sleep 3s
+# Switch to Environments (2) to inspect host capacity and color-coded System vs This project load.
+Type "2"
+Sleep 3500ms
+Type "1"
+Sleep 1500ms
 Up
 Right 3
 Type "d"
 Sleep 1200ms
 Down
 Enter
-Sleep 7s
+Sleep 5s
 Type "w"
-Sleep 3s
+Sleep 2500ms
 Escape
-Sleep 2s
+Sleep 1500ms
 Type "l"
 Sleep 2s
 

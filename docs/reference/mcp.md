@@ -49,6 +49,7 @@ client or the repository's [minimal example client](../examples/mcp-shared-runti
 | `kranz://services` | Definitions, stable IDs, source/display names, reload state, snapshots, and computed `primary_action` |
 | `kranz://actions` | Service/group actions and current state |
 | `kranz://graph` | Dependency, prerequisite, and ownership edges with live service state |
+| `kranz://topology` | Project environments, Compose stacks, port mappings, and cross-environment dependency links |
 | `kranz://tags` | Shared service/tag selector index |
 | `kranz://capabilities` | Exact allow-list, addressing mode, and unavailable unsafe operations (global) |
 
@@ -80,7 +81,7 @@ follow a user who moves to another project mid-session. That case lands on
 
 ### The catalogue
 
-Observation tools are `runtimes`, `status`, `changes`, `plan`, `graph`, `ports`,
+Observation tools are `runtimes`, `status`, `changes`, `plan`, `graph`, `topology`, `ports`,
 `port_inspect`, `logs`, `wait`, `health`, `doctor`, `action_list`,
 `action_info`, `action_result`, and `resource_usage`. Mutations are explicit: `start`, `stop`,
 `restart`, `action_run`, `action_cancel`, `run_delete`, `logs_clear`, and `reload`. `run_delete`
@@ -97,6 +98,20 @@ metrics, or `{"supervisor":true,"window":"10m"}` for the supervisor's own
 process. Pass `runtime` to address another runtime, or use
 `{"all":true,"group_by":"runtime"}` for totals across visible runtimes. A pinned
 MCP server limits the query to its configured runtime.
+
+For live queries, `hosts` contains project totals
+per supervisor and Docker engine. Each host's `cpu_pct` and `memory_pct`
+are shares of that host's capacity. The optional `system` object contains
+whole-machine `cpu_pct`, `used_bytes` and `memory_pct` when OS counters are
+available. A missing object or null metric means no reading was available.
+A Docker host can include `transport` (local, SSH, WSL or TCP) and `engine`
+(Docker, Docker Desktop or OrbStack). A row with `execution: "ssh"` measures
+the local SSH client when supervised. An SSH port forward has
+`execution: "ssh-forward"`. No remote address is inferred from command text.
+
+Docker service rows use `host` to identify the engine, `cpu_pct` with 100% per core, and `rss_bytes` for Docker working
+set memory. Services sharing a container can overlap. Use `hosts` for
+deduplicated totals within a project.
 
 Use a historical `window` between `1s` and `24h` to get averages, peaks, and
 metric coverage. Sort with fields such as `cpu-avg` or `rss-peak`. Set `order`

@@ -18,7 +18,12 @@ actions, search controls, and the theme picker.
 | `Tab` / `Shift+Tab` | Focus next or previous panel |
 | `↑` / `↓`, `j` / `k` | Navigate or scroll |
 | `Shift+3` | Pin the current run, or unpin the existing view from any panel |
-| `Enter` | Expand/collapse tags, services, actions, or action groups |
+| `Enter` | Expand/collapse tags, Compose groups, services, actions, or action groups |
+| `g` | Open the read-only [project topology](../guide/tui#inspect-project-topology) from any dashboard panel |
+
+In topology, scroll with `↑` / `↓`, `j` / `k`, or the mouse wheel. Use
+`Page Up` / `Page Down` to move by a page and `Home` / `End` to jump to
+either end. Press `Esc`, `q`, or `g` to close.
 
 ## Lifecycle and actions
 
@@ -27,7 +32,7 @@ actions, search controls, and the theme picker.
 | `Space` | Select/unselect a service or tag |
 | `s` | Start dependencies and targets, confirm stop, or run focused action |
 | `Shift+S` | Start or stop only the selected targets, or the focused target when there is no selection |
-| `r` | Start the focused service with its dependencies, or confirm restarting it and its active dependents |
+| `r` | Start the focused service with its dependencies, or confirm restarting it and its active dependents. On a Compose group header, review the stack restart plan. |
 | `Shift+R` | Start or restart only the selected targets, or the focused target when there is no selection |
 | `Ctrl+R` | Confirm restart of all active services |
 | `a` | Select or clear all services |
@@ -45,8 +50,9 @@ services into the operation through the dependency graph.
 
 | Key | Action |
 | --- | --- |
-| `g` | Open Graph for one target or Steps for multiple targets |
-| `Tab` | Switch between Graph and Steps for the selected operation |
+| `Shift+G` | Open Graph for one target or Steps for multiple targets |
+| `1` / `2` | Show Graph or Steps for the current targets |
+| `Tab` / `Shift+Tab` | Switch between Graph and Steps for the selected operation |
 | `d` / `u` | Independently show or hide dependencies or dependents in the tree |
 | `←` / `→` | Cycle through Start, Stop, and Restart in the current view |
 | `s` / `x` / `r` | Choose an operation or request its confirmation |
@@ -62,16 +68,21 @@ The viewer stays open during execution and shows the result in either view.
 
 Press `Shift+P` from the dashboard to open resource details for the focused
 service. Press `Ctrl+P` to open the Resources list. It shows lifecycle states
-alongside the latest samples. It opens with active services, including queued
+alongside the latest samples. It opens with local services, including queued
 services, services starting or waiting for readiness, and services stopping.
+External service rows are hidden by default. The Environments tab compares system
+load and project usage across machines, including hidden services.
 
 | Key | Action |
 | --- | --- |
 | `Enter` | Open the selected service or supervisor's CPU and memory charts and process list, or open a selected runtime's service list |
 | `l` | From a supervisor's services, open Supervisors. From Supervisors, return to the service list you came from. From details, return to the parent list. |
-| `Tab` | Switch between Supervisors and All services at the top level |
+| `1` / `2` | Select Services or Environments. At the top level, select Supervisors or All services. |
+| `Tab` / `Shift+Tab` | Cycle tabs, as in the dependency viewer |
+| `[` / `]` | Select the previous or next environment on either tab. Press `Enter` on an environment to list its services. |
 | `Space` | Freeze or resume the list or charts |
-| `f` | Show all services or return to the active list |
+| `f` | Include stopped services or return to the active list |
+| `e` | Show external services, including Docker metrics, or return to local processes only |
 | `↑` / `↓`, `k` / `j`, mouse wheel | Select a row or scroll process details |
 | `Page Up` / `Page Down`, `Home` / `End` | Scroll by a page or jump to the start or end |
 | `↑` from the first row | Focus the sort header on a live list. Use `←` or `→` to choose a column, `a` or `d` to set ascending or descending order, and `↓` to return to the rows |

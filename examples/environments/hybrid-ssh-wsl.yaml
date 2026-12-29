@@ -1,0 +1,75 @@
+project: HybridMesh
+
+connections:
+  orb:
+    docker:
+      context: orbstack
+  wsl-remote:
+    ssh:
+      host: workstation.example
+      wsl: Ubuntu
+  vps:
+    ssh:
+      host: vps.example
+      user: deploy
+      port: 2222
+  vps-podman:
+    ssh:
+      host: vps.example
+      user: deploy
+      port: 2222
+    docker:
+      engine: podman
+
+compose:
+  local-infra:
+    connection: orb
+    dir: .
+    files: [compose.yaml]
+    services: [api, worker]
+
+  remote-wsl-stack:
+    connection: wsl-remote
+    dir: /workspace/shop
+    services: [backend, postgres, redis]
+    stop_mode: down
+    forward:
+      - "18090:8080"
+      - "15432:5432"
+
+  vps-podman-stack:
+    connection: vps-podman
+    dir: /workspace/shop
+    services: [queue, scheduler]
+
+services:
+  # Local frontend depending on OrbStack + remote SSH/WSL stack
+  frontend:
+    description: Local frontend connected to local and remote backends
+    command: sh -c 'echo "frontend listening"; while true; do sleep 5; done'
+    depends_on: [local-infra, remote-wsl-stack]
+
+  # Plain remote SSH command (no Docker)
+  vps-log-tail:
+    description: Remote shell process on VPS over SSH
+    connection: vps
+    dir: /workspace/shop
+    command: sh -c 'while true; do uptime; sleep 5; done'
+
+  # Remote `docker exec` inside a container running on SSH -> WSL2
+  remote-wsl-exec:
+    description: Exec worker inside remote WSL2 container
+    connection: wsl-remote
+    docker:
+      container: shop-backend
+      user: app
+      workdir: /app
+    command: sh -c 'echo "remote exec started"; while true; do sleep 5; done'
+    depends_on: [remote-wsl-stack]
+
+  # Dedicated standalone SSH tunnel to an internal remote database
+  db-tunnel:
+    description: Dedicated SSH tunnel to internal DB
+    connection: vps
+    forward:
+      - "15433:10.0.0.5:5432"

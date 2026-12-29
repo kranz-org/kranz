@@ -1,0 +1,74 @@
+project: Environments
+
+connections:
+  # Local Podman (macOS Podman Machine or Linux Podman)
+  podman-local:
+    docker:
+      engine: podman
+
+  # Local Docker, OrbStack, Docker Desktop, or Colima
+  # Add `context: orbstack` (or another Docker context) to pin a specific engine.
+  docker-local:
+    docker: {}
+
+  # Remote Docker over SSH (replace host with your SSH alias or address).
+  # Add `wsl: Ubuntu` under ssh if Docker runs inside WSL2 on the remote host.
+  remote-docker:
+    ssh:
+      host: lab.example
+
+compose:
+  # Local Docker Compose stack (set disabled: false when Docker/OrbStack is running)
+  local-stack:
+    connection: docker-local
+    dir: .
+    files: [compose.yaml]
+    services: [api, worker]
+    disabled: true
+
+  # Remote Docker Compose stack over SSH (update host/dir and set disabled: false)
+  remote-stack:
+    connection: remote-docker
+    dir: /workspace/shop
+    services: [api, worker]
+    forward:
+      - "18083:8080"
+    disabled: true
+
+services:
+  # Local process for comparison in Resources -> Environments
+  local-echo:
+    description: Local process heartbeat
+    command: sh -c 'echo "local started"; while true; do echo "$(date +%H:%M:%S) local ok"; sleep 5; done'
+
+  # Standalone container in local Podman
+  podman-api:
+    description: Standalone container in local Podman
+    connection: podman-local
+    docker:
+      container: demo-podman-api
+    actions:
+      setup:
+        description: Create or recreate demo Podman container
+        command: >-
+          podman rm -f demo-podman-api >/dev/null 2>&1 || true;
+          podman create --name demo-podman-api -p 18081:80 docker.io/library/alpine:latest
+          sh -c 'echo "podman-api up"; while true; do echo "$(date +%H:%M:%S) podman-api tick"; sleep 4; done'
+
+  # Exec command inside the running Podman container
+  podman-exec:
+    description: Exec heartbeat inside demo-podman-api
+    connection: podman-local
+    docker:
+      container: demo-podman-api
+      workdir: /tmp
+    command: sh -c 'echo "exec started inside $(hostname)"; while true; do echo "$(date +%H:%M:%S) exec tick"; sleep 4; done'
+    depends_on: [podman-api]
+
+  # Remote shell command over SSH without Docker
+  remote-cmd:
+    description: Remote shell command over SSH
+    connection: remote-docker
+    dir: /workspace/shop
+    command: sh -c 'while true; do date; sleep 5; done'
+    disabled: true

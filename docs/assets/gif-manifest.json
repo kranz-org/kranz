@@ -40,7 +40,8 @@
     {
       "file": "dependency-viewer.gif",
       "source": "tapes/dependency-viewer.tape",
-      "subject": "Dependency graph and operation plan"
+      "subject": "Dependency graph and operation plan",
+      "version": "0.23.0"
     },
     {
       "file": "interactive-action.gif",
@@ -78,10 +79,16 @@
       "subject": "Procfile quickstart"
     },
     {
+      "file": "project-topology.gif",
+      "source": "tapes/project-topology.tape",
+      "subject": "Project topology across local, Docker, Podman, WSL2, and SSH environments",
+      "version": "0.23.0"
+    },
+    {
       "file": "resource-monitor.gif",
       "source": "tapes/resource-monitor.tape",
-      "subject": "Live resource monitoring",
-      "version": "0.20.1"
+      "subject": "Live resource monitoring and Environments tab",
+      "version": "0.23.0"
     },
     {
       "file": "runtime-ports.gif",
@@ -105,12 +112,19 @@
       "file": "tui-resource-monitor.png",
       "source": "resource-monitor.gif",
       "subject": "Live CPU and memory detail",
-      "version": "0.20.1"
+      "version": "0.23.0"
+    },
+    {
+      "file": "tui-topology.png",
+      "source": "project-topology.gif",
+      "subject": "Project topology across environments",
+      "version": "0.23.0"
     },
     {
       "file": "tui-dependency-viewer.png",
       "source": "dependency-viewer.gif",
-      "subject": "Dependency graph"
+      "subject": "Dependency graph",
+      "version": "0.23.0"
     },
     {
       "file": "tui-shutdown-progress.png",

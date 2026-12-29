@@ -34,6 +34,8 @@ ui: {}
 | [`overrides`](#override-layers) | string list | `[]` | Ordered partial files applied to this autonomous config |
 | [`protected`](#protected-values) | map | `{}` | Final values enforced over this config and its descendants |
 | [`services`](#services) | map | `{}` | Long-running processes and detached resources |
+| [`connections`](#docker-containers) | map | `{}` | Named SSH, WSL or Docker targets |
+| [`compose`](#docker-containers) | map | `{}` | Docker Compose stacks |
 | [`action_groups`](#action-groups) | map | `{}` | Project-level one-shot commands |
 | [`ui`](#ui) | map | `{}` | Appearance for this project |
 
@@ -248,6 +250,8 @@ list, so keep them short and stable.
 | [`command`](#command) | string | — | Shorthand for `lifecycle.start.command` |
 | [`description`](#description) | string | — | One line shown in Details |
 | [`supervision`](#supervision) | enum | `process` | `process` or `detached` |
+| [`connection`](#docker-containers) | string | local | Named connection for this service |
+| [`docker.container`](#docker-containers) | string | — | Existing container name or ID |
 | [`lifecycle`](#lifecycle) | map | `{}` | Explicit start, stop, status, and logs |
 | [`stop_on_exit`](#stop-on-exit) | bool | `true` / `false` | Whether runtime shutdown stops this service |
 | [`dir`](#dir-shell) | string | `defaults.dir` | Working directory |
@@ -327,6 +331,121 @@ services:
 ```
 
 See the [lifecycle guide](../guide/lifecycle) for the full model.
+
+### Docker containers
+
+For a container created with `docker run --name shop-cache`, use its name
+directly. The remote host only needs Docker. Compose is optional.
+
+```yaml
+project: Shop
+connections:
+  lab:
+    ssh:
+      host: lab.example
+services:
+  cache:
+    connection: lab
+    docker:
+      container: shop-cache
+```
+
+Kranz uses `docker start` and `docker stop` for this
+detached service. It leaves the container running on exit by default.
+If the container was removed, including by `docker run --rm`, recreate it
+before starting it again. Use a stable name to track replacements.
+
+For a Compose deployment, add a stack under the root `compose` key.
+The following example uses the same connection.
+
+```yaml
+compose:
+  shop:
+    connection: lab
+    dir: /workspace/shop
+    services: [api, worker]
+    logs: true
+```
+
+Kranz reads the start time, health and ports of running containers from
+Docker Engine for both configurations. Uptime survives a Kranz restart.
+For multiple running replicas the displayed uptime starts with the newest
+replica. A mapping such as `8080 → 80/tcp` publishes container port 80 on
+the Docker host at port 8080. A port such as `53/udp` is exposed only.
+Neither entry confirms that an application accepts connections.
+
+The service list shows detected host ports on the right. Stack details
+show each mapping on its own line below the service. The `loopback` label
+means Docker binds that port only to loopback addresses on its own host.
+Service details show the image and any Docker restarts. For replicas the
+restart count is the sum across active containers. A running
+container without a Docker health check shows `Running`. With a check it
+shows `Starting`, `Healthy` or `Unhealthy`. Docker restarts show
+`Restarting`. The CLI includes these details in the optional `docker`
+object of JSON status and service info. MCP status exposes `state.docker`.
+The existing `detected_ports` list contains only published host ports.
+If inspection fails, Kranz can still use Compose status or `docker inspect`
+from the CLI. Unknown start times have no uptime.
+
+Compose still handles stack operations. Set `logs: false` to disable
+log collection for that stack. Kranz normally follows each running container
+through the Docker Engine API, using `docker system dial-stdio` over SSH.
+It initially requests 50 lines per Compose container or 100 for a standalone
+container. On reconnect it requests logs since the last Docker timestamp.
+Containers with a TTY provide a single combined stream.
+
+If the log API is unavailable, Kranz tries `docker logs` and periodically
+retries the API. When older Compose versions supply only service names,
+Kranz can follow the stack with `compose logs`.
+
+### Podman, WSL2, SSH commands, and container exec
+
+Connections work with Docker, OrbStack, Docker Desktop, Colima, Lima,
+Rancher Desktop, and Podman. For Podman, set `docker.engine: podman` on
+the connection so Kranz uses the `podman` CLI (`--connection` / `--url` /
+`podman compose`), bridges remote sockets over SSH/WSL without requiring
+`dial-stdio`, and reads Podman VM load from `/libpod/info`. When
+`/var/run/docker.sock` is absent locally, Kranz automatically checks
+`DOCKER_HOST`, `CONTAINER_HOST`, OrbStack, Colima, Rancher Desktop,
+rootless Docker, and Podman sockets.
+
+```yaml
+connections:
+  podman-local:
+    docker:
+      engine: podman
+  lab:
+    ssh:
+      host: lab.example
+  ubuntu:
+    wsl:
+      distro: Ubuntu
+
+services:
+  remote-worker:
+    connection: lab
+    dir: /workspace/shop
+    command: npm run worker
+    forward:
+      - 8080:8080
+  wsl-server:
+    connection: ubuntu
+    dir: /workspace/shop
+    command: go run ./cmd/server
+  container-job:
+    connection: lab
+    docker:
+      container: shop-web
+      user: app
+      workdir: /app
+    command: bundle exec sidekiq
+```
+
+- **`connection` + `command`** wraps a standard process-supervised service
+  in SSH or `wsl.exe` (and applies `dir` inside the remote/WSL target).
+- **`docker.container` + `command`** runs the command inside the target
+  container via `docker exec` or `podman exec`, supporting optional `user`
+  and `workdir`, locally or over SSH/WSL.
 
 ### lifecycle
 

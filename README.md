@@ -5,7 +5,7 @@
 <h1 align="center">Kranz</h1>
 
 <p align="center">
-  <strong>Run your local dev stack from the terminal. Let your coding agent join it.</strong>
+  <strong>Run your dev stack across local processes, containers, and SSH. Let your coding agent join it.</strong>
 </p>
 
 <p align="center">
@@ -15,10 +15,11 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/kranz-org/kranz" alt="MIT license"></a>
 </p>
 
-Kranz is a local service orchestrator. Start your project's services in
-dependency order and inspect their health, ports, and logs from a keyboard-first
-TUI or CLI. Through MCP, a coding agent can check readiness, read logs, and
-restart services in the same running stack you see in the TUI.
+Kranz is a development stack orchestrator for the terminal. Start local
+processes alongside Docker or Podman Compose stacks, standalone containers,
+WSL2, and remote SSH services in dependency order, and inspect their topology,
+health, ports, logs, and resource usage from a keyboard-first TUI or CLI.
+Through MCP, a coding agent joins the same running stack you see in the TUI.
 
 <p align="center">
   <img src="docs/assets/mcp-shared-runtime.gif" alt="The Kranz TUI shows the live stack beside an MCP client that restarts the API and waits for readiness.">
@@ -38,9 +39,11 @@ Kranz exposes each runtime through three views:
 - **MCP** — the coding-agent view over the same application operations.
 
 Each project runtime has a user-level supervisor. A service restarted by a
-command or coding agent updates in the open TUI. Use Kranz for the processes
-you would otherwise spread across terminal tabs, alongside Docker Compose when
-containers remain the right home for infrastructure.
+command or coding agent updates in the open TUI. Keep local processes,
+Docker or Podman Compose stacks, WSL2 workloads, and SSH tunnels in one
+workspace instead of juggling terminal tabs and ad-hoc scripts. See
+[Environments & topology](docs/examples/environments.md) for runnable setups
+and a topology walkthrough.
 
 Large workspaces can compose independently runnable repository configs through
 exact includes, globs, or bounded discovery. File-local defaults and relative
@@ -140,11 +143,19 @@ for every command, option, output contract, and exit code.
 
 ## What it handles
 
-- Dependency-aware startup and reverse-order shutdown
+- First-class `connections` and `compose` support for Docker, Podman, local
+  WSL2, remote SSH (including SSH → WSL2), `docker exec` / `podman exec`, and
+  managed SSH port forwards
+- Direct Docker/Podman Engine API integration for live container status,
+  health, restart counts, published/exposed ports, and multiplexed logs
+- Project topology (`g`, `kranz topology`, MCP `topology`) mapping every
+  environment, Compose stack, port forward, and cross-environment dependency
+- Dependency-aware startup and reverse-order shutdown (with batched Compose
+  start/stop)
 - [Shutdown progress](docs/examples/shutdown-progress.md) with cancellation
   between service stops and the option to finish in the background
-- TUI dependency graph and operation steps with in-place start, stop, and
-  restart controls
+- TUI dependency graph (`Shift+G`) and operation steps with in-place start,
+  stop, and restart controls
 - HTTP, TCP, and command readiness/liveness checks
 - Process recovery with backoff and restart limits
 - Managed and observe-only detached resources with start/stop/status/logs
@@ -152,8 +163,9 @@ for every command, option, output contract, and exit code.
 - Typed action parameters shared by TUI, CLI, MCP, and prerequisites
 - Prerequisites that must succeed before a service starts
 - Runtime port discovery and ownership-aware conflict handling
-- [CPU and memory monitoring](docs/examples/resource-monitor.md) with service
-  history and per-process metrics through the TUI, CLI, and MCP. Press
+- [CPU and memory monitoring](docs/examples/resource-monitor.md) across local
+  processes, Docker, and Podman with per-host **Environments** (`Ctrl+P` → `2`),
+  service history, and per-process metrics through the TUI, CLI, and MCP. Press
   `Shift+P` in the TUI for the focused service's resource details. The
   dashboard stays live behind Resources.
 - Searchable shortcut help and searchable, pinnable, timestamped logs
@@ -179,6 +191,7 @@ for every command, option, output contract, and exit code.
 - [CLI · Command line](https://kranz-org.github.io/kranz/guide/cli-workflow)
 - [MCP · Coding agents](https://kranz-org.github.io/kranz/guide/mcp)
 - [Configuration and lifecycle](https://kranz-org.github.io/kranz/guide/configuration)
+- [Environments: Docker, Podman, WSL2, and SSH](https://kranz-org.github.io/kranz/guide/environments)
 - [Configuration reference](https://kranz-org.github.io/kranz/reference/configuration)
 - [Annotated kranz.yaml](https://kranz-org.github.io/kranz/reference/kranz-yaml)
 - [CLI reference](https://kranz-org.github.io/kranz/reference/cli)

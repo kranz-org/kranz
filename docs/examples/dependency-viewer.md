@@ -19,7 +19,7 @@ make dev
 
 </div>
 
-1. Focus `gateway` and press `g`. Above it, `catalog` and `search` share
+1. Focus `gateway` and press `Shift+G`. Above it, `catalog` and `search` share
    `datastore`. Below it, `dashboard` and `reports` depend on `gateway`, and
    `export` depends on `reports`.
 2. Use `d` and `u` to hide or show the two directions independently.
@@ -44,7 +44,7 @@ command.
 
 ## Run a batch
 
-After `Esc`, check `catalog` and `search` with `Space`, then press `g` to open
+After `Esc`, check `catalog` and `search` with `Space`, then press `Shift+G` to open
 Steps. Press `r` to choose Restart, then `f` to limit the operation to the
 checked services. Restart skips stopped targets. Switch to Graph with `Tab`
 to see both targets in the center and their shared dependencies above them.
@@ -52,7 +52,7 @@ Press `Enter` in Graph to restart the two running services and wait for
 **Restart complete**.
 
 Press `Esc`, uncheck `search`, and check `gateway` so `gateway` and `catalog`
-are the two targets. Press `g`, then `Tab` to see the dependency between them.
+are the two targets. Press `Shift+G`, then `Tab` to see the dependency between them.
 The plan draws that relationship among the requested services or in the
 operation steps, depending on their current states. To add dependencies of both targets
 to the dashboard selection, close the viewer and press `Shift+E`.

@@ -156,6 +156,7 @@ kranz tags                          # configured service tags
 kranz plan [SELECTOR ...]           # the waves a start would use
 kranz plan --operation stop api     # services a stop would affect
 kranz graph [--format text|json|dot]
+kranz topology [--output text|json]
 kranz ports [SELECTOR ...]
 kranz ports inspect PORT
 ```
@@ -386,6 +387,19 @@ named runtime, or `--all` to read all visible runtimes. The JSON output for a
 focused query includes chart history and current per-process metrics when
 available. Set `--window` to a duration from `1s` to `24h` for averages and
 peaks. For example, use `--sort rss-peak` to rank by peak resident memory.
+
+The live view groups usage by execution environment. **System** covers
+all workloads. **This project** shows the share of the same CPU and RAM
+capacity used by this project. A local SSH client only reports its own
+usage. Remote process measurements are unavailable for plain SSH commands.
+System load requires local OS counters or a matching Linux host over SSH
+or WSL. Docker-only connections show project usage when available.
+Each service's CPU percentage uses one
+logical CPU as 100%. Host percentages use the engine's CPU count and memory
+capacity. Docker memory is the working set, with inactive file cache
+subtracted when available. Docker PID counts can include threads. The
+supervisor total covers its own local processes. A host marked `~` has
+incomplete readings.
 
 Try these options against the [resource monitor
 example](../examples/resource-monitor).
