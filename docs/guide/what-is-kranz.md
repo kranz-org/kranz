@@ -1,7 +1,8 @@
 # What is Kranz?
 
-Kranz is a terminal workspace for the processes and commands you run while
-developing a project.
+Kranz is a terminal workspace for the development stack you run while building
+a project, whether services live as local processes, Docker or Podman
+containers, local WSL2 workloads, or remote SSH targets.
 
 Without Kranz, a typical morning might look like this:
 
@@ -27,10 +28,14 @@ Kranz can:
 - discover ports opened by a process and its children;
 - run actions such as lint, test, build, migrate, or inspect;
 - restart failed local processes according to an explicit policy;
-- start and stop Docker Compose or remote infrastructure through lifecycle
-  commands;
-- reconnect to detached infrastructure on the next session through a status
-  probe.
+- manage Docker and Podman Compose stacks, standalone containers, `exec`
+  workers, WSL2 commands, remote SSH services, and SSH port forwards via
+  reusable `connections`;
+- inspect every environment and cross-environment dependency in one project
+  topology (`g`, `kranz topology`, MCP `topology`) and compare per-host CPU and
+  RAM (`Ctrl+P` → `2`);
+- reconnect to detached infrastructure on the next session through Engine API
+  inspection or a status probe.
 
 The interface stays in your terminal and is designed around the keyboard. The
 three numbered panels are always the same:

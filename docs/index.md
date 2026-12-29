@@ -2,9 +2,9 @@
 layout: home
 
 productHero:
-  title: One local stack.
+  title: One dev stack.
   titleContinuation: For you and your agent.
-  summary: Your terminal and coding agent work with the same running development stack. Both can read its logs, check readiness, and restart services.
+  summary: Your terminal and coding agent work with the same running development stack, whether services run locally, in containers, or over SSH. Both can read its logs, check readiness, and restart services.
   demoAlt: Kranz TUI beside an MCP client restarting the API and waiting for readiness.
   release: '0.22.1'
 
@@ -12,12 +12,12 @@ features:
   - title: Start services in order
     details: Use a Procfile, a supported Process Compose file, or Kranz YAML. Start dependencies first and wait for readiness where configured.
   - title: See what is running
-    details: Inspect health, discovered ports, logs, and past runs from the TUI, CLI, or MCP. The stack keeps running when you detach.
+    details: Inspect health, ports, logs, resource usage, and past runs from the TUI, CLI, or MCP. The stack keeps running when you detach.
   - title: Run project tasks
     details: Keep migrations, builds, and checks beside your services. Set inputs and timeouts, then come back to the saved output.
 ---
 
-## When your stack spans several terminals
+## When your stack spans more than one terminal
 
 You’ve changed the API and need to see whether the web app and worker still
 work with it. In Kranz, your agent can read the API’s logs, restart it, and wait
@@ -51,6 +51,7 @@ then follow the [five-minute quickstart](./guide/getting-started).
 | You already have | Start here |
 | --- | --- |
 | A whole product and want to see everything at once | [MoonFlight showcase](./examples/moonflight) |
+| Local processes plus Docker, Podman, WSL2, or SSH | [Environments & topology lab](./examples/environments) |
 | A few shell commands | [Procfile quickstart](./examples/procfile) |
 | Services with dependencies and health checks | [Native YAML example](./examples/native) |
 | A `process-compose.yaml` | [Process Compose example](./examples/process-compose) |
@@ -66,7 +67,8 @@ then follow the [five-minute quickstart](./guide/getting-started).
 
 ## What Kranz keeps together
 
-- **Services** are long-running things such as an API, Vite server, or worker.
+- **Services** are long-running things such as an API, Vite server, worker, or container.
+- **Connections** let services run in Docker, Podman, WSL2, or over SSH alongside local processes.
 - **Dependencies** describe what must start first and when it is actually ready.
 - **Actions** are one-shot jobs such as lint, test, build, migrate, or inspect.
 - **Health checks** distinguish “the process exists” from “the service is ready.”

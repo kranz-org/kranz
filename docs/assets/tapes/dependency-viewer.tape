@@ -24,7 +24,7 @@ Enter
 Type "clear; env -i PATH=/usr/bin:/bin TERM=xterm-256color COLORTERM=truecolor HOME=$demo_root/user XDG_CONFIG_HOME=$demo_root/user TMPDIR=$demo_root/tmp ./bin/docs-demo/kranz -C $demo_root/work"
 Enter
 Sleep 2s
-Type "g"
+Type "G"
 Sleep 500ms
 Show
 

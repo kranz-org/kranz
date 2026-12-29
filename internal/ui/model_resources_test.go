@@ -628,3 +628,94 @@ func TestShiftRSelectsPreviousResourceRefreshWithoutRestarting(t *testing.T) {
 		t.Fatal("Shift+R should leave a paused view unchanged")
 	}
 }
+
+func TestResourceExternalFilterIsIndependentOfActivity(t *testing.T) {
+	m := newTestModel()
+	m.width, m.height, m.ready = 120, 30, true
+	m.openResources()
+	defer m.closeResources()
+	s := &m.resources
+	rows := []resource.Row{
+		{Kind: "service", Service: "cache", State: "running", External: true, Partial: true},
+		{Kind: "service", Service: "worker", State: "running", Reason: "Waiting for CPU baseline", Partial: true},
+		{Kind: "service", Service: "api", State: "stopped"},
+		{Kind: "service", Service: "queue", State: "stopped", Reason: "External service", Partial: true},
+	}
+	m.handleResourceResult(resourceResultMsg{generation: s.generation, session: m.sessionGeneration, snapshot: resource.Snapshot{Rows: rows}})
+	check := func(names string, hidden int) {
+		t.Helper()
+		var got []string
+		for _, row := range s.resourceRows() {
+			got = append(got, row.Service)
+		}
+		if strings.Join(got, ",") != names || s.externalCount() != hidden {
+			t.Fatalf("visible %v, external %d, expected %q and %d", got, s.externalCount(), names, hidden)
+		}
+	}
+	check("worker", 1)
+	if !strings.Contains(ansi.Strip(m.renderResources()), "1 external hidden") {
+		t.Fatal("missing filter hint")
+	}
+	m.handleResourceKeys(tea.KeyMsg{Type: tea.KeySpace})
+	generation := s.generation
+	clickRenderedText(t, m, "[e] Show external")
+	check("cache,worker", 1)
+	if s.cursor != 1 || !strings.Contains(ansi.Strip(m.renderResources()), "[ext] cache") {
+		t.Fatal("lost local selection or external label")
+	}
+	m.handleResourceKeys(keyMessage("f"))
+	check("cache,worker,api,queue", 2)
+	s.selectRow(3)
+	clickRenderedText(t, m, "[e] Local only")
+	check("worker,api", 2)
+	if !s.paused || s.generation != generation || len(s.snapshot.Rows) != 4 || s.cursor != 1 {
+		t.Fatal("filters changed snapshot or selection while frozen")
+	}
+	if cmd := m.handleResourceKeys(keyMessage("enter")); cmd == nil || s.service != "api" {
+		t.Fatal("opened a hidden service")
+	}
+}
+
+func TestResourceExternalFilterTotalAndDetail(t *testing.T) {
+	m := newTestModel()
+	m.width, m.height, m.ready = 100, 25, true
+	m.openResources()
+	defer m.closeResources()
+	s := &m.resources
+	external := resource.Row{Kind: "service", Service: "cache", External: true, Partial: true, State: "running", History: []resource.Point{{}}}
+	m.handleResourceResult(resourceResultMsg{generation: s.generation, session: m.sessionGeneration, snapshot: resource.Snapshot{
+		Rows:       []resource.Row{external},
+		Supervisor: &resource.Row{Kind: "supervisor", State: "running", CPU: new(1.0), RSS: new(uint64(8)), ProcessCount: new(1)},
+	}})
+	if len(s.resourceRows()) != 1 || s.resourceTotal().Partial {
+		t.Fatal("hidden external service degraded the local total")
+	}
+	m.handleResourceKeys(keyMessage("e"))
+	if len(s.resourceRows()) != 2 || !s.resourceTotal().Partial {
+		t.Fatal("missing data must not be presented as zero")
+	}
+	s.service = "cache"
+	m.handleResourceResult(resourceResultMsg{generation: s.generation, session: m.sessionGeneration, snapshot: resource.Snapshot{Rows: []resource.Row{external}}})
+	text := ansi.Strip(m.renderResources())
+	if !strings.Contains(text, "External service") || !strings.Contains(text, "CPU and memory are only sampled") || strings.Contains(text, "[e]") {
+		t.Fatalf("unexpected external details: %s", text)
+	}
+}
+
+func TestResourceExternalOnlyAcrossSupervisors(t *testing.T) {
+	m := newTestModel()
+	m.width, m.height, m.ready = 80, 22, true
+	m.openResourceView(resourceLocation{group: "service", all: true}, nil)
+	defer m.closeResources()
+	s := &m.resources
+	m.handleResourceResult(resourceResultMsg{generation: s.generation, session: m.sessionGeneration, snapshot: resource.Snapshot{Rows: []resource.Row{
+		{Kind: "service", Service: "cache", Runtime: "shop", External: true, State: "running"},
+	}}})
+	if len(s.resourceRows()) != 0 || !strings.Contains(ansi.Strip(m.renderResources()), "[e] Show external") {
+		t.Fatal("no way to show hidden services")
+	}
+	m.handleResourceKeys(keyMessage("e"))
+	if cmd := m.handleResourceKeys(keyMessage("enter")); cmd == nil || s.service != "cache" || s.runtime != "shop" {
+		t.Fatal("cross-supervisor drill failed")
+	}
+}

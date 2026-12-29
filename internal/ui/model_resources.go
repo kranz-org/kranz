@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/charmbracelet/bubbles/key"
@@ -13,7 +14,7 @@ import (
 )
 
 var resourceIntervals = []time.Duration{time.Second, 2 * time.Second, 5 * time.Second, 10 * time.Second}
-var resourceSortColumns = []string{"cpu", "rss", "processes", "runtime", "service", "state"}
+var resourceSortColumns = []string{"cpu", "environment", "rss", "processes", "runtime", "service", "state"}
 
 var resourceDetailWindows = [...]struct {
 	duration time.Duration
@@ -27,6 +28,9 @@ var resourceDetailWindows = [...]struct {
 }
 
 type resourceLocation struct {
+	showExternal  bool
+	hostsView     bool
+	host          string
 	all           bool
 	group         string
 	runtime       string
@@ -52,6 +56,9 @@ type resourceView struct {
 	sortHeader          bool
 	sortColumn          string
 	activeOnly          bool
+	hostRows            []resource.Row
+	localRows           []resource.Row
+	localTotal          *resource.Row
 	refresh             int
 	detailWindow        int
 	sort                string
@@ -123,13 +130,15 @@ func (m *Model) queryResources(clear bool) tea.Cmd {
 	if clear {
 		state.failed = false
 		state.snapshot = resource.Snapshot{}
+		state.localRows, state.localTotal = nil, nil
+		state.hostRows = nil
 		state.total = nil
 		state.loaded = false
 	}
 	generation, session := state.generation, m.sessionGeneration
 	options := resource.Options{
 		All: state.all, Runtime: state.runtime, Group: state.group, Service: state.service, Supervisor: state.supervisor,
-		Sort: state.sortField(), Order: "desc", Detail: state.showDetail(),
+		Sort: state.querySortField(), Order: "desc", Detail: state.showDetail(),
 	}
 	historyOnly := state.paused && options.Detail
 	if options.Detail {
@@ -190,10 +199,19 @@ func (m *Model) handleResourceResult(msg resourceResultMsg) tea.Cmd {
 			}
 			// Include the system process in the same ranking as service processes.
 			state.snapshot.Rows = append(slices.Clip(state.snapshot.Rows), system)
-			resource.SortRows(state.snapshot.Rows, state.sortField(), order)
+			resource.SortRows(state.snapshot.Rows, state.querySortField(), order)
 			state.total = sumResourceRows(state.snapshot.Rows)
 		}
 		if state.group == "service" {
+			if state.sortField() == "environment" {
+				direction := 1
+				if !state.sortAscending() {
+					direction = -1
+				}
+				slices.SortStableFunc(state.snapshot.Rows, func(a, b resource.Row) int {
+					return direction * strings.Compare(state.snapshot.Environment(a), state.snapshot.Environment(b))
+				})
+			}
 			// Keep the requested metric ordering within each section.
 			slices.SortStableFunc(state.snapshot.Rows, func(a, b resource.Row) int {
 				switch {
@@ -206,6 +224,13 @@ func (m *Model) handleResourceResult(msg resourceResultMsg) tea.Cmd {
 				}
 			})
 		}
+		// Plain SSH commands are a filter, not an observed remote machine.
+		// Keep this group out of the supervisor's snapshot and API.
+		if state.singleRuntime() && len(state.snapshot.Hosts) > 0 && slices.ContainsFunc(state.snapshot.Rows, isSSHCommand) {
+			state.snapshot.Hosts = append(slices.Clip(state.snapshot.Hosts), resource.HostUsage{Name: "ssh"})
+		}
+		state.prepareLocalRows()
+		state.prepareHostRows()
 		state.loaded = true
 		m.selectResourceRow(state.cursor)
 	}
@@ -248,8 +273,45 @@ func (state *resourceView) resourceTableStart(capacity int) int {
 	return start
 }
 
+// Older supervisors only sent the reason. Missing metrics alone can also
+// mean that a local process is warming up or its latest sample failed.
+func isExternalResource(row resource.Row) bool {
+	return row.External || row.Reason == "External service"
+}
+
+// Build the alternate ranking once per refresh. Both filters can then be
+// changed while frozen, without another query or mutating the captured rows.
+func (state *resourceView) prepareLocalRows() {
+	nonLocal := func(row resource.Row) bool { return isExternalResource(row) || isSSHCommand(row) }
+	state.localRows, state.localTotal = nil, nil
+	if !state.canFilterResources() || !slices.ContainsFunc(state.snapshot.Rows, nonLocal) {
+		return
+	}
+	state.localRows = slices.DeleteFunc(slices.Clone(state.snapshot.Rows), nonLocal)
+	if state.total != nil {
+		state.localTotal = sumResourceRows(state.localRows)
+	}
+}
+
+func (state *resourceView) externalCount() int {
+	if state.localRows == nil || !state.canFilterResources() || state.hostsView {
+		return 0
+	}
+	return len(state.activeRows(state.snapshot.Rows)) - len(state.activeRows(state.localRows))
+}
+
 func (state *resourceView) resourceRows() []resource.Row {
 	rows := state.snapshot.Rows
+	if state.host != "" && state.host != "local" && state.canFilterResources() {
+		return state.activeRows(state.hostRows)
+	}
+	if state.canFilterResources() && !state.showExternal && state.localRows != nil {
+		rows = state.localRows
+	}
+	return state.activeRows(rows)
+}
+
+func (state *resourceView) activeRows(rows []resource.Row) []resource.Row {
 	if !state.activeOnly || !state.canFilterResources() {
 		return rows
 	}
@@ -265,8 +327,11 @@ func (state *resourceView) resourceRows() []resource.Row {
 
 // resourceTotal includes hidden stopped services as well as the supervisor.
 func (state *resourceView) resourceTotal() *resource.Row {
-	if state.all || !state.canFilterResources() {
+	if state.all || !state.canFilterResources() || len(state.snapshot.Hosts) > 0 {
 		return nil
+	}
+	if !state.showExternal && state.localRows != nil {
+		return state.localTotal
 	}
 	return state.total
 }
@@ -374,6 +439,42 @@ func (m *Model) handleResourceKeys(msg tea.KeyMsg) tea.Cmd {
 		state.resetLocation(parent)
 		return m.queryResources(true)
 	}
+	if !state.showDetail() {
+		if second, ok := modalTabKey(msg.String(), state.secondTab()); ok {
+			return m.selectResourceTab(second)
+		}
+		if msg.String() == "[" || msg.String() == "]" {
+			if state.singleRuntime() && len(state.snapshot.Hosts) > 1 {
+				step := 1
+				if msg.String() == "[" {
+					step = -1
+				}
+				m.moveResourceHost(step)
+			}
+			return nil
+		}
+		if state.hostsView {
+			switch {
+			case key.Matches(msg, m.keys.Up), msg.String() == "pgup":
+				m.moveResourceHost(-1)
+				return nil
+			case key.Matches(msg, m.keys.Down), msg.String() == "pgdown":
+				m.moveResourceHost(1)
+				return nil
+			case msg.String() == "home":
+				m.pickResourceHost(0)
+				return nil
+			case msg.String() == "end":
+				m.pickResourceHost(len(state.snapshot.Hosts) - 1)
+				return nil
+			case key.Matches(msg, m.keys.Open):
+				m.pickResourceHost(state.hostIndex())
+				return m.selectResourceTab(false)
+			case msg.String() == "f", msg.String() == "e":
+				return nil
+			}
+		}
+	}
 	if state.sortHeader {
 		switch {
 		case key.Matches(msg, m.keys.Down):
@@ -416,6 +517,26 @@ func (m *Model) handleResourceKeys(msg tea.KeyMsg) tea.Cmd {
 		m.scrollResources(-state.cursor - state.detailOffset)
 	case msg.String() == "end":
 		m.scrollResources(len(state.snapshot.Rows) + m.resourceDetailMaxOffset())
+	case msg.String() == "e" && state.canFilterResources() && (state.externalCount() > 0 || state.showExternal || (state.host != "" && state.host != "local")):
+		rows := state.resourceRows()
+		index := state.cursor
+		wasExternalHost := state.host != "" && state.host != "local"
+		state.host = ""
+		state.hostRows = nil
+		if wasExternalHost {
+			state.showExternal = true
+		} else {
+			state.showExternal = !state.showExternal
+		}
+		if index < len(rows) {
+			selected := rows[index]
+			if next := slices.IndexFunc(state.resourceRows(), func(row resource.Row) bool {
+				return row.Kind == selected.Kind && row.Runtime == selected.Runtime && row.Service == selected.Service
+			}); next >= 0 {
+				index = next
+			}
+		}
+		m.selectResourceRow(index)
 	case msg.String() == "f" && state.canFilterResources():
 		state.activeOnly = !state.activeOnly
 		if state.loaded {
@@ -435,13 +556,6 @@ func (m *Model) handleResourceKeys(msg tea.KeyMsg) tea.Cmd {
 		}
 	case state.paused:
 		return nil
-	case msg.String() == "tab" && state.all && len(state.parents) == 0:
-		group := "runtime"
-		if state.group == "runtime" {
-			group = "service"
-		}
-		state.resetLocation(resourceLocation{all: true, group: group})
-		return m.queryResources(true)
 	case key.Matches(msg, m.keys.ResourceRefreshPrevious):
 		state.refresh = (state.refresh + len(resourceIntervals) - 1) % len(resourceIntervals)
 		return m.queryResources(false)
@@ -461,6 +575,14 @@ func (m *Model) handleResourceMouse(msg tea.MouseMsg) tea.Cmd {
 	state := &m.resources
 	switch msg.Button {
 	case tea.MouseButtonWheelUp, tea.MouseButtonWheelDown:
+		if state.hostsView {
+			step := 1
+			if msg.Button == tea.MouseButtonWheelUp {
+				step = -1
+			}
+			m.moveResourceHost(step)
+			return nil
+		}
 		step := 3
 		if msg.Button == tea.MouseButtonWheelUp {
 			step = -step
@@ -469,6 +591,14 @@ func (m *Model) handleResourceMouse(msg tea.MouseMsg) tea.Cmd {
 		m.scrollResources(step)
 	case tea.MouseButtonLeft:
 		if msg.Action != tea.MouseActionPress {
+			return nil
+		}
+		if y < len(layout.header) && !state.showDetail() {
+			for _, tab := range state.resourceTabs() {
+				if renderedTextHit(layout.header[y], x, 0, tab.label) {
+					return m.handleResourceKeys(keyMessage(tab.key))
+				}
+			}
 			return nil
 		}
 		footerRow := y - len(layout.header) - layout.bodyHeight
@@ -487,6 +617,14 @@ func (m *Model) handleResourceMouse(msg tea.MouseMsg) tea.Cmd {
 			return nil
 		}
 		tableRow := y - len(layout.header)
+		if state.hostsView {
+			_, start, n := m.resourceHostsTable(layout.width, layout.bodyHeight)
+			tableRow -= environmentHeaderRows(layout.width, layout.bodyHeight) - 1
+			if tableRow >= 1 && tableRow <= n {
+				m.pickResourceHost(start + tableRow - 1)
+			}
+			return nil
+		}
 		if tableRow == 0 && !state.paused {
 			start := 0
 			for _, column := range m.resourceTableColumns(layout.width) {
@@ -511,8 +649,15 @@ func (m *Model) handleResourceMouse(msg tea.MouseMsg) tea.Cmd {
 
 func (state *resourceView) sortColumns() []string {
 	return slices.DeleteFunc(slices.Clone(resourceSortColumns), func(column string) bool {
-		return (column == "service" || column == "state") && state.group == "runtime" ||
-			column == "runtime" && state.group != "runtime" && !state.all
+		switch column {
+		case "environment":
+			return !state.showExternal || !state.canFilterResources()
+		case "service", "state":
+			return state.group == "runtime"
+		case "runtime":
+			return state.group != "runtime" && !state.all
+		}
+		return false
 	})
 }
 
@@ -522,6 +667,14 @@ func (state *resourceView) sortField() string {
 		return state.sort
 	}
 	return columns[0]
+}
+
+// Environment is a display label computed from each supervisor's hosts.
+func (state *resourceView) querySortField() string {
+	if field := state.sortField(); field != "environment" {
+		return field
+	}
+	return "service"
 }
 
 func (state *resourceView) sortAscending() bool {
@@ -571,7 +724,7 @@ func (m *Model) moveResourceSortColumn(step int) {
 }
 
 func resourceSortDefaultsAscending(field string) bool {
-	return field == "runtime" || field == "service" || field == "state"
+	return field == "runtime" || field == "service" || field == "state" || field == "environment"
 }
 
 func (m *Model) sortResourceColumn(field string) tea.Cmd {

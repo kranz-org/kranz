@@ -4,6 +4,45 @@ All notable changes to Kranz are documented here. The project follows [Semantic 
 
 ## [Unreleased]
 
+### Added
+
+- First-class `connections` and `compose` configuration for orchestrating
+  services across local processes, Docker and Podman Compose stacks,
+  standalone containers, `docker exec` / `podman exec` commands, local WSL2,
+  remote SSH hosts (including SSH → WSL2), and managed SSH port-forwarding
+  tunnels (`forward`).
+- Direct Docker and Podman Engine API integration (over local sockets,
+  named pipes, WSL2, or SSH stdio tunnels) for live container status, health,
+  image, restart count, published/exposed port mappings, and multiplexed log
+  streaming with timestamp cursors and CLI fallback.
+- Collapsible Compose stacks in the TUI service list with batched start/stop
+  that respects dependency order.
+- Project topology view across environments: press `g` in the TUI, run
+  `kranz topology [--output text|json]`, or query MCP tool `topology` and
+  resource `kranz://topology` to see every environment, Compose stack, port
+  forward, and cross-environment dependency link.
+- Docker and Podman CPU, working-set memory, and PID metrics in Resources
+  (`Ctrl+P`), `kranz top`, and MCP `resource_usage`, plus a dedicated
+  **Environments** tab (`Ctrl+P` → `2`) comparing whole-machine/VM load
+  (`System`) with project share (`This project`) using color-coded CPU/RAM
+  cards and table columns.
+- Runnable multi-environment examples under `examples/environments/`
+  (`kranz.yaml`, `hybrid-ssh-wsl.yaml`).
+
+### Changed
+
+- In the TUI, `g` now opens the project topology. Use `Shift+G` to inspect
+  dependencies and operation steps for the selected or focused services.
+- `kranz ports` and MCP `ports` report published and exposed Docker/Podman
+  port mappings without probing unrelated local sockets for remote containers.
+
+### Fixed
+
+- Pressing `Ctrl+L` to reload configuration now shows immediate progress and
+  surfaces reload errors clearly in notifications instead of silently flashing.
+- `kranz config show` and MCP `kranz://config` redact credential URLs in both
+  `connections.*.docker.host` and expanded lifecycle/service commands.
+
 ## [0.22.1] - 2026-12-13
 
 ### Fixed

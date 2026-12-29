@@ -188,6 +188,7 @@ func DefaultTree() *Command {
 		{Name: "graph", Summary: "print the dependency graph", Usage: "kranz graph [--format text|json|dot]", Options: []Option{
 			{Flags: "--format FORMAT", Summary: "text, json, or dot; defaults to text", Values: []string{"text", "json", "dot"}},
 		}},
+		{Name: "topology", Summary: "show project environments, Compose stacks, and cross-environment links", Usage: "kranz topology"},
 		{Name: "ports", Summary: "inspect ports", Default: "list", Children: []*Command{
 			{Name: "list", Summary: "list configured and detected ports", Usage: "kranz ports [SELECTOR ...] [--format TEMPLATE]", Options: []Option{
 				{Flags: "--format TEMPLATE", Summary: "render each port with a Go template; prefix with 'table ' for headers"},

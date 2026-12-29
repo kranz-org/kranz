@@ -36,31 +36,22 @@ func (state *dependencyModal) scrollOffset() *int {
 	return &state.graphOffset
 }
 
-func (m *Model) dependencyFocusedService() *app.ServiceSnapshot {
-	if m.listMode == listTags {
-		return m.focusedTagService()
-	}
-	if m.focusedAction != nil || m.focusedActionGroup != "" {
-		return nil
-	}
-	return m.FocusedService()
-}
-
 func (m *Model) dependencyTargetNames() []string {
 	if len(m.selected) > 0 || len(m.selectedTags) > 0 {
 		return m.selectedTargetNames()
 	}
-	if svc := m.dependencyFocusedService(); svc != nil {
-		return []string{svc.Name}
-	}
-	return nil
+	return m.focusedGraphTargets()
 }
 
 func (m *Model) openDependencies() {
+	m.openDependencyViewer(m.dependencyTargetNames(), "start")
+}
+
+func (m *Model) openDependencyViewer(roots []string, operation string) {
 	state := dependencyModal{
-		roots: m.dependencyTargetNames(), dependencies: true, dependents: true, operation: "start", graphOffset: -1,
+		roots: roots, dependencies: true, dependents: true, operation: operation, graphOffset: -1,
 	}
-	state.plan = len(state.roots) > 1 || len(state.roots) > 0 && m.dependencyFocusedService() == nil
+	state.plan = len(roots) > 1 || len(roots) > 0 && m.serviceInDetails() == nil
 	if len(state.roots) > 0 {
 		// Read the graph once per opening. Live labels use the dashboard's
 		// refreshed snapshots, so repainting the modal never needs an RPC.
@@ -72,6 +63,7 @@ func (m *Model) openDependencies() {
 
 func (m *Model) handleDependencyKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	state := &m.dependencyModal
+	second, tabKey := modalTabKey(msg.String(), state.plan)
 	switch {
 	case key.Matches(msg, m.keys.Up):
 		m.scrollDependencies(-1)
@@ -91,8 +83,8 @@ func (m *Model) handleDependencyKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		} else {
 			m.mode = ModeNormal
 		}
-	case msg.String() == "tab":
-		state.plan, state.confirming = !state.plan, false
+	case tabKey:
+		state.plan, state.confirming = second, false
 	case msg.String() == "left":
 		m.cycleDependencyOperation(-1)
 	case msg.String() == "right":
@@ -143,6 +135,7 @@ var dependencyOperationLabels = map[string]string{"start": "Start", "stop": "Sto
 
 func (m *Model) dependencyControlGroups(runnable bool) [][]mouseKeyBinding {
 	state := m.dependencyModal
+	tabs := modalTabs("Graph", "Steps")
 	operations := []mouseKeyBinding{
 		{label: "[s] Start", key: "s"},
 		{label: "[x] Stop", key: "x"},
@@ -178,17 +171,15 @@ func (m *Model) dependencyControlGroups(runnable bool) [][]mouseKeyBinding {
 	if state.plan {
 		view = []mouseKeyBinding{
 			{label: dependencyToggle("[f] Selected only", state.selectedOnly), key: "f"},
-			{label: "[Tab] Graph", key: "tab"},
 		}
 	} else {
 		view = []mouseKeyBinding{
 			{label: dependencyToggle("[d] Dependencies", state.dependencies), key: "d"},
 			{label: dependencyToggle("[u] Dependents", state.dependents), key: "u"},
 			{label: dependencyToggle("[f] Selected only", state.selectedOnly), key: "f"},
-			{label: "[Tab] Steps", key: "tab"},
 		}
 	}
-	return [][]mouseKeyBinding{run, operations, view, navigation}
+	return [][]mouseKeyBinding{run, operations, view, navigation, tabs}
 }
 
 func dependencyToggle(label string, enabled bool) string {
@@ -203,6 +194,7 @@ func (m *Model) dependencyWidth() int {
 }
 
 type dependencyControlsLayout struct {
+	tabs       []string
 	action     []string
 	operations []string
 	footer     []string
@@ -210,7 +202,7 @@ type dependencyControlsLayout struct {
 }
 
 func (layout dependencyControlsLayout) height() int {
-	return len(layout.action) + len(layout.operations) + len(layout.footer)
+	return len(layout.tabs) + len(layout.action) + len(layout.operations) + len(layout.footer)
 }
 
 func (m *Model) dependencyControlsLayout() dependencyControlsLayout {
@@ -227,9 +219,11 @@ func (m *Model) dependencyControlsLayout() dependencyControlsLayout {
 		}
 		return renderModalShortcutRows(labels, width, style)
 	}
+	tabsRows := renderModalTabs(groups[4], state.plan, width)
+
 	// Both views reserve one action row, regardless of availability,
 	// confirmation, or operation progress.
-	layout := dependencyControlsLayout{groups: groups, action: []string{""}}
+	layout := dependencyControlsLayout{tabs: tabsRows, groups: groups, action: []string{""}}
 	switch {
 	case state.runID != 0:
 		layout.action = []string{"  " + StartingBadgeStyle.Render("Running "+dependencyOperationLabels[state.operation]+"…")}
@@ -260,30 +254,22 @@ func (m *Model) dependencyControlsLayout() dependencyControlsLayout {
 		active = "[r] Restart"
 	}
 	layout.operations = render(groups[1], dim)
-	for i, row := range layout.operations {
-		plain := ansi.Strip(row)
-		if at := strings.Index(plain, active); at >= 0 {
-			start := lipgloss.Width(plain[:at])
-			end := start + lipgloss.Width(active)
-			layout.operations[i] = ansi.Cut(row, 0, start) + SelectionStyle.Render(active) +
-				ansi.Cut(row, end, lipgloss.Width(row))
-			break
-		}
-	}
+	highlightActiveBinding(layout.operations, active)
 	layout.footer = append(render(groups[2], dim), render(groups[3], dim)...)
 
-	// Reserve one body row and prioritize the action, view switch, and Back
+	// Reserve one body row and prioritize the action, Back, operations, and tabs
 	// when there is too little height for the complete set of shortcuts.
 	budget := max(0, m.height-modalVerticalChrome-2)
 	if layout.height() > budget {
 		layout.action = layout.action[:min(len(layout.action), budget)]
 		budget -= len(layout.action)
-		viewSwitch := groups[2][len(groups[2])-1]
 		back := groups[3][len(groups[3])-1]
-		layout.footer = render([]mouseKeyBinding{viewSwitch, back}, dim)
+		layout.footer = render([]mouseKeyBinding{back}, dim)
 		layout.footer = layout.footer[:min(len(layout.footer), budget)]
 		budget -= len(layout.footer)
 		layout.operations = layout.operations[:min(len(layout.operations), budget)]
+		budget -= len(layout.operations)
+		layout.tabs = layout.tabs[:min(len(layout.tabs), budget)]
 	}
 	return layout
 }
@@ -295,28 +281,37 @@ func (m *Model) handleDependencyMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	top, left := max(0, (m.height-height)/2), max(0, (m.width-width)/2)
 	msg.X -= left + 2 // flush modal padding
 	msg.Y -= top
-	operationsRow := ModalStyle.GetPaddingTop() + 1
+	tabsRow := ModalStyle.GetPaddingTop() + 1
+	operationsRow := tabsRow + len(layout.tabs)
 	actionRow := operationsRow + len(layout.operations)
 	footerRow := height - ModalStyle.GetPaddingBottom() - len(layout.footer)
 
 	switch {
 	case msg.Y >= footerRow:
 		msg.Y -= footerRow
-		return m.handleMouseKeyBindings(strings.Join(layout.footer, "\n"), msg, slices.Concat(layout.groups[2:]...), m.handleDependencyKeys)
-	case msg.Y >= actionRow:
+		return m.handleMouseKeyBindings(strings.Join(layout.footer, "\n"), msg, slices.Concat(layout.groups[2], layout.groups[3]), m.handleDependencyKeys)
+	case len(layout.action) > 0 && msg.Y >= actionRow && msg.Y < actionRow+len(layout.action):
 		msg.Y -= actionRow
 		return m.handleMouseKeyBindings(strings.Join(layout.action, "\n"), msg, layout.groups[0], m.handleDependencyKeys)
-	case msg.Y >= operationsRow:
+	case len(layout.operations) > 0 && msg.Y >= operationsRow && msg.Y < operationsRow+len(layout.operations):
 		msg.Y -= operationsRow
 		return m.handleMouseKeyBindings(strings.Join(layout.operations, "\n"), msg, layout.groups[1], m.handleDependencyKeys)
+	case len(layout.tabs) > 0 && msg.Y >= tabsRow && msg.Y < tabsRow+len(layout.tabs):
+		msg.Y -= tabsRow
+		return m.handleMouseKeyBindings(strings.Join(layout.tabs, "\n"), msg, layout.groups[4], m.handleDependencyKeys)
 	default:
 		return m, nil
 	}
 }
 
+// Keep at least four body rows before spending two more on vertical spacing.
+func (m *Model) dependencyBodyGaps(controlRows int) bool {
+	return m.height-modalVerticalChrome-1-controlRows >= 6
+}
+
 func (m *Model) dependencyBodyHeight(controlRows int) int {
 	available := m.height - modalVerticalChrome - 1 - controlRows
-	if available >= 3 {
+	if m.dependencyBodyGaps(controlRows) {
 		available -= 2
 	}
 	return min(24, max(1, available))
@@ -370,9 +365,10 @@ func (m *Model) renderDependencyModal(layout dependencyControlsLayout) string {
 		}
 	}
 	lines := []string{ansi.Truncate(header, width, "…")}
+	lines = append(lines, layout.tabs...)
 	lines = append(lines, layout.operations...)
 	lines = append(lines, layout.action...)
-	withGaps := m.height >= modalVerticalChrome+4+layout.height()
+	withGaps := m.dependencyBodyGaps(layout.height())
 	if withGaps {
 		lines = append(lines, "")
 	}

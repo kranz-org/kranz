@@ -523,17 +523,27 @@ func serviceCondition(snapshot *ServiceSnapshot, condition string) bool {
 	livenessConfigured := snapshot.Config.HealthCheck != nil && snapshot.Config.HealthCheck.Liveness != nil
 	readinessOK := !readinessConfigured || snapshot.Health.Observed && snapshot.Health.Ready
 	livenessOK := !livenessConfigured || snapshot.Health.Observed && snapshot.Health.Alive
+	dockerReady := true
+	if d := snapshot.State.Docker; d != nil {
+		running = running && d.Status == "running"
+		dockerReady = d.Health == "" || d.Health == "healthy"
+	} else if snapshot.Config.ComposeRuntime != nil || snapshot.Config.ContainerRuntime != nil {
+		// The start command may finish before the first container observation.
+		running = false
+	}
 	switch condition {
 	case "running":
 		return running
 	case "stopped":
 		return status == config.StatusStopped
 	case "ready":
-		return running && readinessOK
+		return running && dockerReady && readinessOK
 	case "healthy":
-		return running && readinessOK && livenessOK
+		return running && dockerReady && readinessOK && livenessOK
 	case "unhealthy":
-		return status == config.StatusUnhealthy || snapshot.Health.Observed && (!readinessOK || !livenessOK)
+		return status == config.StatusUnhealthy ||
+			(snapshot.State.Docker != nil && snapshot.State.Docker.Health == "unhealthy") ||
+			(snapshot.Health.Observed && (!readinessOK || !livenessOK))
 	default:
 		return false
 	}

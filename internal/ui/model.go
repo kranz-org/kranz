@@ -48,6 +48,7 @@ const (
 	ModeParamEdit
 	ModeParamForm
 	ModeDependencies
+	ModeTopology
 	ModeResources
 	modeShutdownProgress
 )
@@ -112,6 +113,7 @@ type actionListRowKind uint8
 
 const (
 	actionRowService actionListRowKind = iota
+	actionRowComposeStack
 	actionRowGroup
 	actionRowAction
 	actionRowParam
@@ -120,13 +122,15 @@ const (
 )
 
 type actionListRow struct {
-	Kind    actionListRowKind
-	Service *app.ServiceSnapshot
-	Group   string
-	Action  config.ActionID
-	Param   string
-	Value   string
-	Preview string
+	Kind         actionListRowKind
+	Service      *app.ServiceSnapshot
+	Stack        string
+	ComposeChild bool
+	Group        string
+	Action       config.ActionID
+	Param        string
+	Value        string
+	Preview      string
 	// Continued marks a command row that carries on from the one above it,
 	// so only the first of them wears the prompt.
 	Continued bool
@@ -253,30 +257,32 @@ type Model struct {
 	version          string
 	workingDirectory string
 
-	app                 app.API
-	services            []*app.ServiceSnapshot
-	allServices         []*app.ServiceSnapshot
-	runtimeServices     []*app.ServiceSnapshot
-	runtimePending      []app.PendingChange
-	runs                []app.RunSummary
-	actionStates        map[config.ActionID]app.ActionResult
-	logEntries          map[app.RunTarget][]config.LogEntry
-	actionLogLines      map[app.RunTarget][]cachedActionLogLine
-	actionRunLogLines   map[app.RunTarget]map[uint32][]cachedActionLogLine
-	logCursors          map[app.RunTarget]string
-	logTailLimits       map[app.RunTarget]int
-	focused             int
-	selected            map[string]bool
-	detailOffset        int
-	logOffset           int
-	logAnchor           int
-	pinnedOffset        int
-	pinnedAnchor        int
-	panelFocus          panelFocus
-	listMode            listMode
-	focusedAction       *config.ActionID
-	focusedActionGroup  string
-	expandedActionOwner map[string]bool
+	app                   app.API
+	services              []*app.ServiceSnapshot
+	allServices           []*app.ServiceSnapshot
+	runtimeServices       []*app.ServiceSnapshot
+	runtimePending        []app.PendingChange
+	runs                  []app.RunSummary
+	actionStates          map[config.ActionID]app.ActionResult
+	logEntries            map[app.RunTarget][]config.LogEntry
+	actionLogLines        map[app.RunTarget][]cachedActionLogLine
+	actionRunLogLines     map[app.RunTarget]map[uint32][]cachedActionLogLine
+	logCursors            map[app.RunTarget]string
+	logTailLimits         map[app.RunTarget]int
+	focused               int
+	selected              map[string]bool
+	detailOffset          int
+	logOffset             int
+	logAnchor             int
+	pinnedOffset          int
+	pinnedAnchor          int
+	panelFocus            panelFocus
+	listMode              listMode
+	focusedAction         *config.ActionID
+	focusedActionGroup    string
+	focusedComposeStack   string
+	expandedActionOwner   map[string]bool
+	expandedComposeStacks map[string]bool
 
 	// Parameter tree state. Parameters and their values expand inline in the
 	// action list, so a parameterized action is driven without a separate form
@@ -406,6 +412,7 @@ type Model struct {
 	configCheckError    string
 	lastConfigCheck     time.Time
 	configReloadBusy    atomic.Bool
+	configReloading     bool // explicit apply only, excluding passive checks
 	reloadRequested     bool
 	mousePressSequence  uint64
 	lastListClickOwner  string
@@ -553,53 +560,54 @@ func NewModelWithOptions(cfg *config.Config, version string, options ModelOption
 	rpcClient, _ := application.(*kranzruntime.Client)
 
 	model := &Model{
-		terminalOutput:       options.TerminalOutput,
-		cfg:                  application.Config(),
-		version:              version,
-		workingDirectory:     workingDirectory,
-		app:                  application,
-		detachOnExit:         options.DetachOnExit,
-		programReady:         options.ProgramReady,
-		focusReported:        options.FocusReported,
-		services:             services,
-		allServices:          services,
-		runtimeServices:      runtimeServices,
-		runtimePending:       project.Pending,
-		runs:                 application.Runs(),
-		actionStates:         make(map[config.ActionID]app.ActionResult),
-		logEntries:           make(map[app.RunTarget][]config.LogEntry),
-		actionLogLines:       make(map[app.RunTarget][]cachedActionLogLine),
-		actionRunLogLines:    make(map[app.RunTarget]map[uint32][]cachedActionLogLine),
-		logCursors:           make(map[app.RunTarget]string),
-		logTailLimits:        make(map[app.RunTarget]int),
-		portDetails:          make(map[int]*config.PortInfo),
-		selected:             make(map[string]bool),
-		expandedTags:         make(map[string]bool),
-		expandedActionOwner:  make(map[string]bool),
-		expandedActionParams: make(map[config.ActionID]bool),
-		actionParamValues:    make(map[config.ActionID]map[string]paramUIValue),
-		expandedParamOptions: make(map[string]bool),
-		panelFocus:           panelServices,
-		listMode:             listServices,
-		logSearcher:          kranzlog.NewSearcher(),
-		pinnedSearcher:       kranzlog.NewSearcher(),
-		runSelections:        make(map[app.RunTarget]runSelectionState),
-		runViewports:         make(map[runViewportKey]runViewportState),
-		searchInput:          newSearchInput(),
-		paramInput:           newParamInput(),
-		exportInput:          newRunExportInput(),
-		themeColorInput:      newThemeColorInput(),
-		currentMatch:         -1,
-		pinnedMatch:          -1,
-		searchMode:           searchFilter,
-		mode:                 ModeNormal,
-		followMode:           true,
-		pinnedFollow:         true,
-		keys:                 DefaultKeyMap(),
-		userSettings:         options.Settings,
-		settingsPath:         options.SettingsPath,
-		activeTheme:          activeTheme,
-		terminalDark:         terminalDark,
+		terminalOutput:        options.TerminalOutput,
+		cfg:                   application.Config(),
+		version:               version,
+		workingDirectory:      workingDirectory,
+		app:                   application,
+		detachOnExit:          options.DetachOnExit,
+		programReady:          options.ProgramReady,
+		focusReported:         options.FocusReported,
+		services:              services,
+		allServices:           services,
+		runtimeServices:       runtimeServices,
+		runtimePending:        project.Pending,
+		runs:                  application.Runs(),
+		actionStates:          make(map[config.ActionID]app.ActionResult),
+		logEntries:            make(map[app.RunTarget][]config.LogEntry),
+		actionLogLines:        make(map[app.RunTarget][]cachedActionLogLine),
+		actionRunLogLines:     make(map[app.RunTarget]map[uint32][]cachedActionLogLine),
+		logCursors:            make(map[app.RunTarget]string),
+		logTailLimits:         make(map[app.RunTarget]int),
+		portDetails:           make(map[int]*config.PortInfo),
+		selected:              make(map[string]bool),
+		expandedTags:          make(map[string]bool),
+		expandedActionOwner:   make(map[string]bool),
+		expandedComposeStacks: make(map[string]bool),
+		expandedActionParams:  make(map[config.ActionID]bool),
+		actionParamValues:     make(map[config.ActionID]map[string]paramUIValue),
+		expandedParamOptions:  make(map[string]bool),
+		panelFocus:            panelServices,
+		listMode:              listServices,
+		logSearcher:           kranzlog.NewSearcher(),
+		pinnedSearcher:        kranzlog.NewSearcher(),
+		runSelections:         make(map[app.RunTarget]runSelectionState),
+		runViewports:          make(map[runViewportKey]runViewportState),
+		searchInput:           newSearchInput(),
+		paramInput:            newParamInput(),
+		exportInput:           newRunExportInput(),
+		themeColorInput:       newThemeColorInput(),
+		currentMatch:          -1,
+		pinnedMatch:           -1,
+		searchMode:            searchFilter,
+		mode:                  ModeNormal,
+		followMode:            true,
+		pinnedFollow:          true,
+		keys:                  DefaultKeyMap(),
+		userSettings:          options.Settings,
+		settingsPath:          options.SettingsPath,
+		activeTheme:           activeTheme,
+		terminalDark:          terminalDark,
 		// The executable already performed the initial detection. Suppress the
 		// focus event emitted immediately after focus reporting is enabled.
 		lastBackgroundProbe: time.Now(),

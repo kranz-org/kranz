@@ -2,7 +2,7 @@ import { defineConfig } from 'vitepress'
 
 export default defineConfig({
   title: 'Kranz',
-  description: 'Run your local dev stack from the terminal and let your coding agent join the same running services through MCP.',
+  description: 'Run your dev stack across local processes, containers, WSL2, and SSH from the terminal, and let your coding agent join the same running services through MCP.',
   base: '/kranz/',
   cleanUrls: true,
   lastUpdated: true,
@@ -48,6 +48,7 @@ export default defineConfig({
         text: 'Workflows',
         items: [
           { text: 'Configuration', link: '/guide/configuration' },
+          { text: 'Environments & containers', link: '/guide/environments' },
           { text: 'Composing configurations', link: '/guide/composition' },
           { text: 'Lifecycle', link: '/guide/lifecycle' },
           { text: 'Actions', link: '/guide/actions' },
@@ -71,6 +72,7 @@ export default defineConfig({
       {
         text: 'Upgrading',
         items: [
+          { text: 'Kranz 0.23.0', link: '/releases/0.23.0' },
           { text: 'Kranz 0.22.0', link: '/releases/0.22.0' },
           { text: 'Kranz 0.21.1', link: '/releases/0.21.1' },
           { text: 'Kranz 0.21.0', link: '/releases/0.21.0' },
@@ -93,6 +95,7 @@ export default defineConfig({
         items: [
           { text: 'Choose an example', link: '/examples' },
           { text: 'MoonFlight showcase', link: '/examples/moonflight' },
+          { text: 'Environments & topology', link: '/examples/environments' },
           { text: 'Procfile quickstart', link: '/examples/procfile' },
           { text: 'Native YAML', link: '/examples/native' },
           { text: 'Your own log tools', link: '/examples/log-tools' },

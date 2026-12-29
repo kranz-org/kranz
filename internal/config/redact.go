@@ -2,10 +2,30 @@ package config
 
 import (
 	"net/url"
+	"regexp"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 )
+
+var credentialURLPattern = regexp.MustCompile(`[a-zA-Z][a-zA-Z0-9+.-]*://[^\s'"` + "`" + `]+`)
+
+func redactCredentialURLsInText(text string) (string, bool) {
+	changed := false
+	out := credentialURLPattern.ReplaceAllStringFunc(text, func(token string) string {
+		if !isCredentialURL(token) {
+			return token
+		}
+		changed = true
+		parsed, err := url.Parse(token)
+		if err != nil {
+			return "[redacted]"
+		}
+		parsed.User = url.User("[redacted]")
+		return parsed.String()
+	})
+	return out, changed
+}
 
 var secretKeyFragments = []string{"PASSWORD", "PASSWD", "SECRET", "TOKEN", "APIKEY", "API_KEY", "PRIVATE_KEY", "ACCESS_KEY", "CREDENTIAL", "AUTH", "SESSION_KEY", "SIGNING", "DSN"}
 
@@ -52,6 +72,32 @@ func RedactYAMLNode(node *yaml.Node) {
 						envValue.Value = redacted
 						envValue.Tag = "!!str"
 						envValue.Style = 0
+					}
+				}
+				continue
+			}
+			if key.Value == "host" && value.Kind == yaml.ScalarNode && isCredentialURL(value.Value) {
+				value.Value = "[redacted]"
+				value.Tag = "!!str"
+				value.Style = 0
+				continue
+			}
+			if key.Value == "command" && value.Kind == yaml.ScalarNode {
+				if redacted, changed := redactCredentialURLsInText(value.Value); changed {
+					value.Value = redacted
+					value.Tag = "!!str"
+					value.Style = 0
+				}
+				continue
+			}
+			if key.Value == "argv" && value.Kind == yaml.SequenceNode {
+				for _, item := range value.Content {
+					if item.Kind == yaml.ScalarNode {
+						if redacted, changed := redactCredentialURLsInText(item.Value); changed {
+							item.Value = redacted
+							item.Tag = "!!str"
+							item.Style = 0
+						}
 					}
 				}
 				continue

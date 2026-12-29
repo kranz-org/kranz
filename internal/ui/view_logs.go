@@ -375,7 +375,7 @@ func (m *Model) renderLogPanelMode(svc *app.ServiceSnapshot, width, height int, 
 		runLabel = m.runViewLabel()
 	}
 	title := titlePrefix + ContextBarStyle.Render(" │ ") + serviceStatusIndicator(visualState) + " " + ServiceNameStyle.Render(svc.Name) +
-		ContextBarStyle.Render(" · "+strings.ToLower(serviceStatusLabel(svc.State.Status, visualState)))
+		ContextBarStyle.Render(" · "+strings.ToLower(serviceDisplayStatus(svc, visualState)))
 	if !followMode {
 		state := "BROWSING"
 		if logPaused {

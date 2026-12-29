@@ -127,8 +127,19 @@ func (e *ActionExitError) Error() string {
 }
 
 type actionOwner struct {
-	kind config.ActionOwnerKind
-	name string
+	kind        config.ActionOwnerKind
+	name        string
+	logFollower bool
+}
+
+func actionOwnerFor(id config.ActionID) actionOwner {
+	// A shared Compose log follower lives until the last service stops.
+	// Give it its own slot so it cannot block the stack's start or stop.
+	return actionOwner{
+		kind:        id.OwnerKind,
+		name:        id.Owner,
+		logFollower: id.OwnerKind == config.ActionOwnerLifecycle && id.Name == "logs",
+	}
 }
 
 type activeAction struct {
@@ -262,7 +273,7 @@ func (r *ActionRunner) runDefinition(ctx context.Context, id config.ActionID, ac
 		r.mu.Unlock()
 		return ActionResult{}, ErrInteractiveAction
 	}
-	owner := actionOwner{kind: id.OwnerKind, name: id.Owner}
+	owner := actionOwnerFor(id)
 	if running, busy := r.active[owner]; busy {
 		r.mu.Unlock()
 		return ActionResult{}, &ActionBusyError{Requested: id, Running: running.id}
@@ -314,6 +325,11 @@ func (r *ActionRunner) execute(ctx context.Context, id config.ActionID, action c
 	}
 
 	process := NewProcessManager(r.logBufSize)
+	if id.OwnerKind == config.ActionOwnerLifecycle && id.Name == "logs" {
+		// An SSH master can retain output pipes after the log command exits.
+		// Bound the drain so reload and shutdown can join the follower.
+		process.waitDelay = actionStopGracePeriod
+	}
 	r.setActionProcess(id, process)
 	var pid int
 	env, err := action.ResolveEnvironment()
@@ -392,7 +408,7 @@ func (r *ActionRunner) setActionPID(id config.ActionID, pid int) {
 
 func (r *ActionRunner) setActionProcess(id config.ActionID, process *ProcessManager) {
 	r.mu.Lock()
-	owner := actionOwner{kind: id.OwnerKind, name: id.Owner}
+	owner := actionOwnerFor(id)
 	if active, exists := r.active[owner]; exists && active.id == id {
 		active.process = process
 	}
@@ -573,7 +589,7 @@ func (r *ActionRunner) isActiveLocked(id config.ActionID) bool {
 }
 
 func (r *ActionRunner) activeActionLocked(id config.ActionID) *activeAction {
-	owner := actionOwner{kind: id.OwnerKind, name: id.Owner}
+	owner := actionOwnerFor(id)
 	active := r.active[owner]
 	if active != nil && active.id == id {
 		return active

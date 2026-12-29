@@ -19,8 +19,9 @@ type Service struct {
 	Name       string
 	portPolicy atomic.Pointer[servicePortPolicy]
 
-	State   config.ServiceState
-	stateMu sync.RWMutex
+	State     config.ServiceState
+	stateMu   sync.RWMutex
+	dockerIDs []string // private to the monitor and sampler, never included in service snapshots
 
 	stream            *logStream
 	catalog           *RunCatalog
@@ -94,6 +95,34 @@ func (s *Service) DetectedPorts() []int {
 	s.runtimeMu.RLock()
 	defer s.runtimeMu.RUnlock()
 	return append([]int(nil), s.detectedPorts...)
+}
+
+// setExternalPortsLocked publishes Docker bindings while stateMu protects
+// them against a concurrent lifecycle transition.
+func (s *Service) setExternalPortsLocked(ports []int) {
+	ordered := make([]int, 0, len(ports))
+	for _, portNumber := range ports {
+		if portNumber >= 1 && portNumber <= 65535 {
+			ordered = append(ordered, portNumber)
+		}
+	}
+	sort.Ints(ordered)
+	unique := ordered[:0]
+	for _, portNumber := range ordered {
+		if len(unique) == 0 || unique[len(unique)-1] != portNumber {
+			unique = append(unique, portNumber)
+		}
+	}
+	s.runtimeMu.Lock()
+	previous := append([]int(nil), s.detectedPorts...)
+	if slices.Equal(previous, unique) {
+		s.runtimeMu.Unlock()
+		return
+	}
+	s.detectedPorts = unique
+	s.runtimeMu.Unlock()
+	s.journal.Record(Transition{Kind: TransitionServicePorts, Service: s.Name, Run: s.State.Run, Ports: unique,
+		From: formatPorts(previous), To: formatPorts(unique), Summary: s.Name + " ports " + formatPorts(previous) + " -> " + formatPorts(unique)})
 }
 
 func (s *Service) updateDetectedPortsJournalled(generation uint64, ports []int) bool {
@@ -234,6 +263,11 @@ func (s *Service) SetStatus(status config.ServiceStatus) {
 	s.stateMu.Lock()
 	previous := s.State.Status
 	s.State.Status = status
+	if s.State.Docker != nil && status != config.StatusRunning && status != config.StatusUnhealthy {
+		s.State.Docker = nil
+		s.dockerIDs = nil
+		s.setExternalPortsLocked(nil)
+	}
 	if status == config.StatusStarting || status == config.StatusStopping {
 		s.lifecycleGeneration++
 	}
@@ -270,11 +304,11 @@ func (s *Service) SetStatus(status config.ServiceStatus) {
 		exit := s.State.ExitCode
 		transition.ExitCode = &exit
 	}
-	s.stateMu.Unlock()
 	s.catalog.Update(ServiceRunTarget(s.Name), transition.Run, status.String(), transition.PID, transition.Cause)
 	if (status == config.StatusStopped || status == config.StatusUnknown) && transition.ExitCode != nil {
 		s.catalog.Finish(ServiceRunTarget(s.Name), transition.Run, status.String(), time.Now(), *transition.ExitCode, transition.Cause)
 	}
+	s.stateMu.Unlock()
 	if previous != status {
 		s.journal.Record(transition)
 	}
@@ -493,7 +527,13 @@ func (s *Service) SetState(state config.ServiceState) {
 func (s *Service) GetState() config.ServiceState {
 	s.stateMu.RLock()
 	defer s.stateMu.RUnlock()
-	return s.State
+	state := s.State
+	if state.Docker != nil {
+		d := *state.Docker
+		d.Ports = slices.Clone(d.Ports)
+		state.Docker = &d
+	}
+	return state
 }
 
 // RestoreState copies lifecycle state when a detached service definition is

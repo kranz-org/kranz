@@ -67,6 +67,8 @@ func (m *Model) View() string {
 		content = m.renderConfigMapView()
 	case ModeResources:
 		content = m.renderResources()
+	case ModeTopology:
+		content = m.placeOverlay(m.topologyContent())
 	case ModeDependencies:
 		content = m.placeOverlay(m.dependencyModalContent())
 	case ModeRunList:
@@ -241,11 +243,13 @@ func (m *Model) renderHeader() string {
 		StoppedBadgeStyle.Render(fmt.Sprintf("%d stopped", stopped))
 	version := displayVersion(m.version)
 	rightText := summary + "   " + ContextBarStyle.Render(version) + "   " + HelpKeyStyle.Render("[?] help") + " "
-	if m.configChanged {
-		rightText = StartingBadgeStyle.Render("CONFIG CHANGED") + "  " + HelpKeyStyle.Render("[Ctrl+L] apply") + "   " + rightText
-	}
 	if m.width < 90 {
 		rightText = ContextBarStyle.Render(version) + "  " + HelpKeyStyle.Render("[?] help") + " "
+	}
+	if m.configReloading {
+		rightText = StartingBadgeStyle.Render("RELOADING CONFIG") + "   " + rightText
+	} else if m.configChanged && m.width >= 90 {
+		rightText = StartingBadgeStyle.Render("CONFIG CHANGED") + "  " + HelpKeyStyle.Render("[Ctrl+L] apply") + "   " + rightText
 	}
 	if state := m.shutdownProgress; state != nil && state.hidden && state.intent != "a" {
 		status := "  " + HelpKeyStyle.Render("Shutting down…")
@@ -253,6 +257,12 @@ func (m *Model) renderHeader() string {
 		rightText = summary + "   " + ContextBarStyle.Render(version) + " "
 		if m.width < 90 {
 			rightText = ContextBarStyle.Render(version) + " "
+		}
+	}
+	if m.shutdownProgress == nil {
+		link := HelpKeyStyle.Render(topologyShortcut) + "   "
+		if lipgloss.Width(left)+lipgloss.Width(link)+lipgloss.Width(rightText)+2 <= m.width {
+			rightText = link + rightText
 		}
 	}
 	right := ansi.Truncate(rightText, max(0, m.width-lipgloss.Width(left)), "…")
@@ -468,6 +478,9 @@ func (m *Model) actionAt(x int) string {
 func (m *Model) contextMessage() string {
 	if m.operation != "" {
 		return "◐ " + m.operation + " "
+	}
+	if m.configReloading {
+		return "Reloading configuration… "
 	}
 	if m.configChanged {
 		return "Config changed · Ctrl+L to apply "

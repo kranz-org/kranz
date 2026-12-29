@@ -19,17 +19,19 @@ type runtimeUIState struct {
 	// was genuinely captured and should be applied verbatim.
 	populated bool
 
-	focusedServiceName  string
-	focusedAction       *config.ActionID
-	focusedActionGroup  string
-	panelFocus          panelFocus
-	listMode            listMode
-	detailOffset        int
-	selectedTags        []string
-	selected            map[string]bool
-	expandedTags        map[string]bool
-	expandedActionOwner map[string]bool
-	tagCursor           int
+	focusedServiceName    string
+	focusedAction         *config.ActionID
+	focusedActionGroup    string
+	focusedComposeStack   string
+	expandedComposeStacks map[string]bool
+	panelFocus            panelFocus
+	listMode              listMode
+	detailOffset          int
+	selectedTags          []string
+	selected              map[string]bool
+	expandedTags          map[string]bool
+	expandedActionOwner   map[string]bool
+	tagCursor             int
 
 	pinnedLog     string
 	pinnedTarget  app.RunTarget
@@ -70,17 +72,19 @@ func (m *Model) captureUIState() runtimeUIState {
 	m.notifMu.RUnlock()
 
 	state := runtimeUIState{
-		logCommandBypass:    m.logCommandBypass,
-		populated:           true,
-		focusedActionGroup:  m.focusedActionGroup,
-		panelFocus:          m.panelFocus,
-		listMode:            m.listMode,
-		detailOffset:        m.detailOffset,
-		selectedTags:        append([]string(nil), m.selectedTags...),
-		selected:            copyBoolMap(m.selected),
-		expandedTags:        copyBoolMap(m.expandedTags),
-		expandedActionOwner: copyBoolMap(m.expandedActionOwner),
-		tagCursor:           m.tagCursor,
+		logCommandBypass:      m.logCommandBypass,
+		populated:             true,
+		focusedActionGroup:    m.focusedActionGroup,
+		focusedComposeStack:   m.focusedComposeStack,
+		expandedComposeStacks: copyBoolMap(m.expandedComposeStacks),
+		panelFocus:            m.panelFocus,
+		listMode:              m.listMode,
+		detailOffset:          m.detailOffset,
+		selectedTags:          append([]string(nil), m.selectedTags...),
+		selected:              copyBoolMap(m.selected),
+		expandedTags:          copyBoolMap(m.expandedTags),
+		expandedActionOwner:   copyBoolMap(m.expandedActionOwner),
+		tagCursor:             m.tagCursor,
 
 		pinnedLog:     m.pinnedLog,
 		pinnedTarget:  m.pinnedTarget,
@@ -152,6 +156,11 @@ func (m *Model) applyUIState(state runtimeUIState) {
 	m.selected = filterExistingServices(state.selected, m.cfg)
 	m.expandedTags = copyBoolMap(state.expandedTags)
 	m.expandedActionOwner = copyBoolMap(state.expandedActionOwner)
+	m.expandedComposeStacks = copyBoolMap(state.expandedComposeStacks)
+	m.focusedComposeStack = ""
+	if len(m.composeStackServices(state.focusedComposeStack)) > 0 {
+		m.focusedComposeStack = state.focusedComposeStack
+	}
 	m.tagCursor = state.tagCursor
 
 	m.focusedAction = nil
@@ -289,6 +298,8 @@ func (m *Model) resetUIStateToDefaults() {
 	m.listMode = listServices
 	m.focusedAction = nil
 	m.focusedActionGroup = ""
+	m.focusedComposeStack = ""
+	m.expandedComposeStacks = make(map[string]bool)
 	m.expandedActionOwner = make(map[string]bool)
 	m.pinnedLog, m.pinnedTarget, m.pinnedRunMode, m.pinnedRun = "", app.RunTarget{}, runViewCombined, 0
 	m.runTarget = app.RunTarget{}

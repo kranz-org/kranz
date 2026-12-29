@@ -1,0 +1,25 @@
+services:
+  api:
+    image: docker.io/library/alpine:latest
+    ports:
+      - "18082:80"
+    command:
+      - sh
+      - -c
+      - |
+        echo "compose api starting"
+        while true; do
+          echo "$(date +%H:%M:%S) api tick"
+          sleep 5
+        done
+  worker:
+    image: docker.io/library/alpine:latest
+    command:
+      - sh
+      - -c
+      - |
+        echo "compose worker starting"
+        while true; do
+          echo "$(date +%H:%M:%S) worker tick"
+          sleep 7
+        done

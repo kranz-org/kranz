@@ -83,12 +83,12 @@ func TestDependencyModalRunsReviewedOperation(t *testing.T) {
 			// Select something else after opening. The graph, plan and run
 			// must all keep the targets captured when the modal opened.
 			m.selected = nameSet([]string{"archive"})
-			_, _ = m.handleKeyMsg(keyMessage("tab"))
+			clickRenderedText(t, m, "[1] Graph")
 			chooseLabel := "[" + test.selection + "] " + test.runControl
 			if cmd := clickRenderedText(t, m, chooseLabel); cmd != nil || m.dependencyModal.plan || len(m.operations) != 0 {
 				t.Fatal("choosing an operation should stay in the graph")
 			}
-			clickRenderedText(t, m, "[Tab] Steps")
+			clickRenderedText(t, m, "[2] Steps")
 			if test.selectedOnly {
 				clickRenderedText(t, m, "[f] Selected only")
 			}

@@ -26,7 +26,8 @@
 }
 
 .demo-frame {
-  margin: 32px 0;
+  max-width: 780px;
+  margin: 28px auto;
   /* No padding here on purpose. Each recording carries its own terminal-style
      padding inside the image, so it scales with the frame instead of staying a
      fixed number of pixels that looks generous on a wide screen and wasteful on
@@ -136,6 +137,7 @@
 }
 
 .product-demo .demo-frame {
+  max-width: none;
   margin: 0;
   box-shadow: none;
 }

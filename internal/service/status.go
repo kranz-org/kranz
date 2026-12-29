@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/kranz-org/kranz/internal/config"
+	"github.com/kranz-org/kranz/internal/dockerengine"
 	"github.com/kranz-org/kranz/internal/health"
 )
 
@@ -30,6 +31,7 @@ func (m *Manager) reconcileStatusMonitors(cfg *config.Config) {
 			m.startStatusMonitor(name)
 		}
 	}
+	m.reconcileComposeMonitors(cfg)
 }
 
 func (m *Manager) stopStatusMonitor(name string) {
@@ -57,6 +59,7 @@ func (m *Manager) stopAllStatusMonitors() {
 	for _, monitor := range monitors {
 		<-monitor.done
 	}
+	m.stopAllComposeMonitors()
 }
 
 func (m *Manager) wakeStatusMonitor(name string) {
@@ -69,13 +72,24 @@ func (m *Manager) wakeStatusMonitor(name string) {
 		default:
 		}
 	}
+	if svc, ok := m.GetService(name); ok && svc.Config.ComposeRuntime != nil {
+		m.wakeComposeMonitorForService(svc)
+	}
 }
 
 func (m *Manager) monitorDetachedStatus(ctx context.Context, svc *Service, monitor *statusMonitor) {
 	defer close(monitor.done)
+	var inspector containerInspector
+	if spec := svc.Config.ContainerRuntime; spec != nil {
+		client := dockerengine.NewClient(dockerengine.Target{
+			ConnectionName: spec.ConnectionName, SSH: spec.SSH, WSL: spec.WSL, Docker: spec.Docker,
+		})
+		defer client.Close()
+		inspector = client
+	}
 	failures := 0
 	for {
-		interval := m.reconcileDetachedStatus(ctx, svc, &failures)
+		interval := m.reconcileDetachedStatus(ctx, svc, &failures, inspector)
 		timer := time.NewTimer(interval)
 		select {
 		case <-ctx.Done():
@@ -90,7 +104,7 @@ func (m *Manager) monitorDetachedStatus(ctx context.Context, svc *Service, monit
 	}
 }
 
-func (m *Manager) reconcileDetachedStatus(ctx context.Context, svc *Service, failures *int) time.Duration {
+func (m *Manager) reconcileDetachedStatus(ctx context.Context, svc *Service, failures *int, inspector containerInspector) time.Duration {
 	statusConfig := svc.Config.Lifecycle.Status
 	if statusConfig == nil {
 		return time.Minute
@@ -100,6 +114,23 @@ func (m *Manager) reconcileDetachedStatus(ctx context.Context, svc *Service, fai
 		return 200 * time.Millisecond
 	}
 	generation := svc.LifecycleGeneration()
+	if spec := svc.Config.ContainerRuntime; inspector != nil && spec != nil {
+		d, err := inspector.InspectContainer(ctx, spec.Container)
+		if ctx.Err() != nil || generation != svc.LifecycleGeneration() || svc.Status() == config.StatusStarting || svc.Status() == config.StatusStopping {
+			return 200 * time.Millisecond
+		}
+		if err == nil {
+			containers := []composePSContainer{{
+				ID: d.ID, State: d.Status, Health: d.Health, Ports: d.Ports, StartedAt: d.StartedAt,
+				Image: d.Image, RestartCount: d.RestartCount,
+			}}
+			*failures = 0
+			svc.markLifecycleStatusObserved()
+			m.applyObservedStatus(svc, evaluateSingleComposeContainer(containers))
+			svc.setDockerContainers(containers)
+			return statusPollInterval(statusConfig, svc.Status())
+		}
+	}
 	result, runErr := health.RunCommandCheck(ctx, statusConfig.Command, statusConfig.Timeout)
 	if ctx.Err() != nil {
 		return statusPollInterval(statusConfig, current)
@@ -112,6 +143,9 @@ func (m *Manager) reconcileDetachedStatus(ctx context.Context, svc *Service, fai
 	if classified {
 		*failures = 0
 		m.applyObservedStatus(svc, observed)
+		if svc.Config.ContainerRuntime != nil && observed == config.StatusRunning {
+			svc.ensureDockerRunningState(svc.Config.ContainerRuntime.Container)
+		}
 	} else {
 		*failures++
 		if *failures >= statusFailureThreshold(statusConfig.FailureThreshold) {
@@ -174,10 +208,13 @@ func (m *Manager) applyObservedStatus(svc *Service, observed config.ServiceStatu
 		svc.RecordExit(0, nil)
 	}
 	svc.SetStatus(observed)
-	svc.SetDesiredRunning(observed == config.StatusRunning)
+	active := alreadyRunning(observed)
+	svc.SetDesiredRunning(active)
 	svc.AppendLog("[Kranz] Status observed: " + observed.String())
-	if observed == config.StatusRunning {
-		m.startServiceHealth(svc)
+	if active {
+		if !alreadyRunning(previous) {
+			m.startServiceHealth(svc)
+		}
 		m.startDetachedLogs(svc)
 	} else {
 		m.stopServiceHealth(svc.Name)

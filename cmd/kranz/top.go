@@ -218,6 +218,24 @@ func writeTop(w io.Writer, snapshot resource.Snapshot, query topQuery) error {
 	if _, err := fmt.Fprintln(w, heading); err != nil {
 		return err
 	}
+	if len(snapshot.Hosts) > 0 {
+		_, _ = fmt.Fprintln(w, "Environments")
+		for _, host := range snapshot.Hosts {
+			label := host.Environment()
+			if query.options.All {
+				label = host.Runtime + " / " + label
+			}
+			if cap := host.Capacity(); cap != "" {
+				label += "  " + cap
+			}
+			if _, err := fmt.Fprintln(w, label); err != nil {
+				return err
+			}
+			if err := writeHostUsage(w, host); err != nil {
+				return err
+			}
+		}
+	}
 	rows := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 	if historical {
 		_, _ = fmt.Fprintln(rows, "RUNTIME\tSERVICE\tSTATE\tAVG CPU\tPEAK CPU (AT)\tAVG RSS\tPEAK RSS (AT)\tCOVERAGE CPU/RSS\tSAMPLE AGE")
@@ -235,6 +253,9 @@ func writeTop(w io.Writer, snapshot resource.Snapshot, query topQuery) error {
 			name = "Supervisor"
 		case "runtime_total":
 			name = "Total"
+		}
+		if row.Host != "" || row.Execution != "" {
+			name += " [" + snapshot.Environment(row) + "]"
 		}
 		state := topState(row.State, row.Reason, row.Partial)
 		if historical {
@@ -267,7 +288,17 @@ func writeTop(w io.Writer, snapshot resource.Snapshot, query topQuery) error {
 		}
 	}
 	if len(displayRows) > 0 {
-		if _, err := fmt.Fprintln(w, "RSS is summed across processes and can count shared pages more than once."); err != nil {
+		note := "RSS is summed across processes and can count shared pages more than once."
+		for _, host := range snapshot.Hosts {
+			if host.Name != "local" && host.Name != "ssh" {
+				note += " Docker rows show working set and PID counts including threads."
+				break
+			}
+		}
+		if len(snapshot.Hosts) > 0 {
+			note += " Service CPU uses 100% per core."
+		}
+		if _, err := fmt.Fprintln(w, note); err != nil {
 			return err
 		}
 	}
@@ -275,6 +306,29 @@ func writeTop(w io.Writer, snapshot resource.Snapshot, query topQuery) error {
 		return writeTopProcesses(w, displayRows, historical)
 	}
 	return nil
+}
+
+func writeHostUsage(w io.Writer, h resource.HostUsage) error {
+	printLoad := func(label string, cpu, ram *float64, used *uint64) error {
+		memory := topNumber(ram, 1, "%")
+		if used != nil {
+			memory += " (" + topRSS(used) + ")"
+		}
+		_, err := fmt.Fprintf(w, "  %-16sCPU %s  RAM %s\n", label, topNumber(cpu, 1, "%"), memory)
+		return err
+	}
+	if u := h.System; u != nil {
+		if err := printLoad("System", u.CPUPercent, u.MemoryPercent, u.UsedMemory); err != nil {
+			return err
+		}
+	} else if _, err := fmt.Fprintln(w, "  System          unavailable"); err != nil {
+		return err
+	}
+	label := "This project"
+	if h.Partial {
+		label = "~ This project"
+	}
+	return printLoad(label, h.CPUPercent, h.MemoryPercent, h.UsedMemory)
 }
 
 func writeTopProcesses(w io.Writer, rows []resource.Row, historical bool) error {
@@ -286,6 +340,9 @@ func writeTopProcesses(w io.Writer, rows []resource.Row, historical bool) error 
 			name = "Supervisor"
 		case "service":
 		default:
+			continue
+		}
+		if row.Host != "" {
 			continue
 		}
 		_, _ = fmt.Fprintf(table, "\nCurrent processes for %s / %s\n", row.Runtime, name)

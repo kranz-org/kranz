@@ -184,20 +184,93 @@ func (m *Manager) stopSelectedServices(names []string, includeDependents bool) e
 	}
 
 	var stopErrors []error
+	stopped := make(map[string]bool, len(selected))
 	for i := len(order) - 1; i >= 0; i-- {
 		name := order[i]
-		if !selected[name] {
+		if !selected[name] || stopped[name] {
 			continue
 		}
-		if svc, ok := m.GetService(name); ok && svc.Config.IsDetached() && !svc.CanStop() {
+		svc, ok := m.GetService(name)
+		if ok && svc.Config.IsDetached() && !svc.CanStop() {
+			stopped[name] = true
 			continue
 		}
+		if ok && svc.Config.ComposeRuntime != nil && !svc.Config.ComposeRuntime.IsStackRow {
+			stackKey := svc.Config.ComposeRuntime.StackKey()
+			// Collect selected services from this compose stack that can be stopped
+			// now without violating reverse dependency order (no unstopped non-batch
+			// service depends on them).
+			var batch []*Service
+			batchSet := make(map[string]bool)
+			var intervening []string
+			for j := i; j >= 0; j-- {
+				otherName := order[j]
+				if !selected[otherName] || stopped[otherName] {
+					continue
+				}
+				otherSvc, exists := m.GetService(otherName)
+				if !exists {
+					continue
+				}
+				if otherSvc.Config.ComposeRuntime == nil || otherSvc.Config.ComposeRuntime.IsStackRow || otherSvc.Config.ComposeRuntime.StackKey() != stackKey {
+					intervening = append(intervening, otherName)
+					continue
+				}
+				if !otherSvc.CanStop() {
+					continue
+				}
+				// Do not pull otherName ahead of an unstopped non-stack service that
+				// depends on otherName (directly or transitively via intervening).
+				blocked := false
+				for _, mid := range intervening {
+					if m.serviceDependsOn(mid, otherName) {
+						blocked = true
+						break
+					}
+				}
+				if blocked {
+					break
+				}
+				batch = append(batch, otherSvc)
+				batchSet[otherName] = true
+			}
+			for bName := range batchSet {
+				stopped[bName] = true
+			}
+			if err := m.stopComposeBatch(batch); err != nil {
+				stopErrors = append(stopErrors, err)
+			}
+			continue
+		}
+		stopped[name] = true
 		if err := m.stopTrackedService(name); err != nil {
 			stopErrors = append(stopErrors, err)
 		}
 	}
 
 	return errors.Join(stopErrors...)
+}
+
+func (m *Manager) serviceDependsOn(dependent, target string) bool {
+	visited := make(map[string]bool)
+	var walk func(name string) bool
+	walk = func(name string) bool {
+		if visited[name] {
+			return false
+		}
+		visited[name] = true
+		svc, ok := m.GetService(name)
+		if !ok {
+			return false
+		}
+		for _, dep := range svc.Config.DependsOn {
+			if dep == target || walk(dep) {
+				return true
+			}
+		}
+		return false
+	}
+	return walk(dependent)
 }
 
 func (m *Manager) stopTrackedService(name string) error {

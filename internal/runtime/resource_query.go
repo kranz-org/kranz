@@ -253,6 +253,12 @@ func (m *resourceMonitor) snapshot(local *app.Local, name string, opts resource.
 		selected = active
 	}
 	result := resource.Snapshot{Sources: []resource.Source{source}, Rows: make([]resource.Row, 0, len(selected))}
+	if opts.Window == 0 && end-sample.at <= int64(resourceStaleAfter) {
+		result.Hosts = slices.Clone(sample.hosts)
+		for i := range result.Hosts {
+			result.Hosts[i].Runtime = name
+		}
+	}
 	for _, series := range selected {
 		row := summarizeResources(name, series, start, end, queryStart, opts.Detail && (wanted != "" || opts.Supervisor), currentKeys[series.Key])
 		if !opts.ProcessIdentity && len(row.Processes) > 0 {
@@ -288,8 +294,14 @@ func summarizeResources(runtime string, series resourceSeries, start, end, query
 	}
 	if observed.at != 0 {
 		row.State, row.Reason, row.Partial = observed.state, observed.reason, observed.partial
+		row.External = observed.external
+		row.Host = observed.host
+		row.Execution = observed.execution
 		row.CPU, row.RSS, row.ProcessCount = observed.cpu, observed.rss, observed.processCount
 		row.LastSampleAt = timestamp(observed.at)
+		if observed.measuredAt != 0 {
+			row.LastSampleAt = timestamp(observed.measuredAt)
+		}
 		if row.CPU != nil {
 			row.CPUAt = row.LastSampleAt
 		}

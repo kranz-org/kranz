@@ -372,6 +372,14 @@ func (c *composer) visit(request sourceRequest) error {
 	if err := c.applyLocalOverrides(cfg, source); err != nil {
 		return err
 	}
+	if err := expandConnectionsAndCompose(cfg); err != nil {
+		return sourceError(source.DisplayPath, canonical, err)
+	}
+	for name, service := range cfg.Services {
+		if _, exists := rawServices[name]; !exists {
+			rawServices[name] = service
+		}
+	}
 	resolveConfigPaths(cfg, filepath.Dir(canonical))
 	if err := applyDefaults(cfg); err != nil {
 		return sourceError(source.DisplayPath, canonical, err)

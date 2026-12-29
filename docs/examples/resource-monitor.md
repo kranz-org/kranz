@@ -31,17 +31,18 @@ make dev
    window shown on the time axis.
 3. Press `Esc` to return to the service list. Select `[system] Supervisor`
    and press `Enter` to inspect the runtime supervisor's own process.
-4. Return to the service list and press `l` for Supervisors. Press `Tab`
-   to switch from runtime totals to services across local runtimes.
+4. Return to the service list and press `2` for Environments. Compare system load
+   with this project's share of CPU and RAM. Press `1` to return to Services.
+5. Press `l` for Supervisors. At this level, press `2` to see services across
+   runtimes and `1` to return to Supervisors.
 
 Resources opens with active services. Press `f` to show all services.
 From the dashboard, focus `cpu-tree` and press `Shift+P` to open its resource
 details directly. Press `Esc` to return to the dashboard. Live process IDs
 appear as soon as they are known, even while metric cells are empty.
 
-The service list includes `external-status`, a detached status check.
-It has no supervised process to measure, so its metrics are unavailable and
-the runtime total is partial.
+Press `e` to include `external-status`, a detached status check.
+It has no supervised process to measure, so its metrics are unavailable.
 
 ## Compare snapshots and history
 

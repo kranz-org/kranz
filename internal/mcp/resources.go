@@ -23,6 +23,7 @@ func (s *Server) installResources() {
 		{URI: "kranz://actions", Name: "actions", Title: "Actions", Description: "Service and project actions in declaration order.", MimeType: "application/json", scoped: (*scope).actionsResource},
 		{URI: "kranz://runs", Name: "runs", Title: "Run catalog", Description: "Bounded service and action run summaries with provenance and retention state.", MimeType: "application/json", scoped: (*scope).runsResource},
 		{URI: "kranz://graph", Name: "graph", Title: "Dependency and prerequisite graph", Description: "Nodes for services, action groups, and actions, with dependency, prerequisite, and ownership edges.", MimeType: "application/json", scoped: (*scope).graphResource},
+		{URI: "kranz://topology", Name: "topology", Title: "Project service topology", Description: "Services grouped by execution environment (local, Docker, Podman, WSL, SSH, SSH tunnels) with Compose stacks, ports, live state, and cross-environment links.", MimeType: "application/json", scoped: (*scope).topologyResource},
 		{URI: "kranz://tags", Name: "tags", Title: "Service tags", Description: "The shared service/tag selector index.", MimeType: "application/json", scoped: (*scope).tagsResource},
 	}
 	s.resources, s.resourceOrder = make(map[string]resourceDefinition, len(definitions)), make([]string, 0, len(definitions))
@@ -172,6 +173,7 @@ type serviceResourceEntry struct {
 	ReloadState     string              `json:"reload_state"`
 	ReloadReason    string              `json:"reload_reason,omitempty"`
 	Definition      any                 `json:"definition"`
+	Target          app.ServiceTarget   `json:"target"`
 	State           config.ServiceState `json:"state"`
 	DetectedPorts   []int               `json:"detected_ports"`
 	DesiredRunning  bool                `json:"desired_running"`
@@ -204,7 +206,7 @@ func serviceEntry(service *app.ServiceSnapshot) (serviceResourceEntry, error) {
 	if err != nil {
 		return serviceResourceEntry{}, err
 	}
-	return serviceResourceEntry{ID: service.ID, Name: service.Name, SourceName: service.SourceName, SourceID: service.SourceID, SourcePath: service.SourcePath, RuntimeRevision: service.RuntimeRevision, DesiredRevision: service.DesiredRevision, ReloadState: service.ReloadState, ReloadReason: service.ReloadReason, Definition: definition, State: service.State, DetectedPorts: service.DetectedPorts, DesiredRunning: service.DesiredRunning, StatusObserved: service.StatusObserved, CanStart: service.CanStart, CanStop: service.CanStop, Health: service.Health, PrimaryAction: app.PrimaryServiceAction(service)}, nil
+	return serviceResourceEntry{ID: service.ID, Name: service.Name, SourceName: service.SourceName, SourceID: service.SourceID, SourcePath: service.SourcePath, RuntimeRevision: service.RuntimeRevision, DesiredRevision: service.DesiredRevision, ReloadState: service.ReloadState, ReloadReason: service.ReloadReason, Definition: definition, Target: app.DescribeServiceTarget(service.Config), State: service.State, DetectedPorts: service.DetectedPorts, DesiredRunning: service.DesiredRunning, StatusObserved: service.StatusObserved, CanStart: service.CanStart, CanStop: service.CanStop, Health: service.Health, PrimaryAction: app.PrimaryServiceAction(service)}, nil
 }
 
 type actionResourceEntry struct {
@@ -318,6 +320,10 @@ func actionOwnerDescription(cfg *config.Config, id config.ActionID) string {
 
 func (s *scope) graphResource(context.Context) ResultEnvelope {
 	return s.envelope(s.api.Graph())
+}
+
+func (s *scope) topologyResource(context.Context) ResultEnvelope {
+	return s.envelope(app.BuildTopologyFromSnapshots(s.api.Services()))
 }
 
 func (s *scope) tagsResource(context.Context) ResultEnvelope {

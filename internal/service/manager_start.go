@@ -187,7 +187,7 @@ func (m *Manager) startDetachedService(ctx context.Context, svc *Service) error 
 	}
 	if status == config.StatusUnknown && svc.Config.Lifecycle.Status != nil {
 		failures := 0
-		m.reconcileDetachedStatus(ctx, svc, &failures)
+		m.reconcileDetachedStatus(ctx, svc, &failures, nil)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -366,16 +366,45 @@ func (m *Manager) clearPendingStarts(queued []pendingStartIntent) {
 
 func (m *Manager) startDependencyGroup(ctx context.Context, group []string, selected map[string]bool) ([]error, error) {
 	var startErrors []error
+	composeBatches := make(map[string][]*Service)
+	var batchOrder []string
+	var regular []string
+
 	for _, name := range group {
 		if !selected[name] {
 			continue
 		}
-		if err := ctx.Err(); err != nil {
-			return startErrors, err
-		}
 		svc, _ := m.GetService(name)
 		if svc != nil && !svc.CanStart() {
 			continue
+		}
+		if svc != nil && svc.Config.ComposeRuntime != nil && !svc.Config.ComposeRuntime.IsStackRow {
+			key := svc.Config.ComposeRuntime.StackKey()
+			if _, exists := composeBatches[key]; !exists {
+				batchOrder = append(batchOrder, key)
+			}
+			composeBatches[key] = append(composeBatches[key], svc)
+			continue
+		}
+		regular = append(regular, name)
+	}
+
+	for _, key := range batchOrder {
+		if err := ctx.Err(); err != nil {
+			return startErrors, err
+		}
+		batch := composeBatches[key]
+		if err := m.startComposeBatch(ctx, batch); err != nil {
+			startErrors = append(startErrors, err)
+			for _, svc := range batch {
+				svc.AppendLog(fmt.Sprintf("[Kranz] Start failed: %v", err))
+			}
+		}
+	}
+
+	for _, name := range regular {
+		if err := ctx.Err(); err != nil {
+			return startErrors, err
 		}
 		if err := m.startService(ctx, name, false); err != nil {
 			startErrors = append(startErrors, fmt.Errorf("%s: %w", name, err))

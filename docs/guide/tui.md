@@ -41,7 +41,8 @@ appear in the same panel.
 
 The focused row controls what Details and Logs show. Checked rows are the
 targets for batch lifecycle shortcuts such as `s`, `Shift+S`, and `Shift+R`.
-The `r` shortcut always starts from the focused service.
+On a service row, `r` acts on the focused service. On an expanded or collapsed
+Compose group header, `r` opens a restart plan for the stack.
 
 <div class="demo-frame">
 
@@ -87,12 +88,28 @@ Use `Ctrl+R` to confirm a restart of all active services and `Ctrl+A` to
 confirm a stop of all services. For the full list, press `?` in the TUI or
 see the [controls reference](../reference/controls#lifecycle-and-actions).
 
+## Inspect project topology
+
+Press `g` from any dashboard panel or click **topology** in the header.
+The view groups all services by environment, including local processes,
+Docker engines, SSH connections, and tunnels. Compose groups show their
+running count and each member's status. An arrow points to a dependency in
+another environment.
+
+Each service lists configured ports first, followed by any additional ports
+discovered at runtime. Each port appears once. Open Details to check whether
+a port is listening.
+
+Use the mouse wheel or arrow keys to scroll. Press `Esc` to return to the
+same panel and selection. This view is read-only.
+
 ## Inspect dependencies and preview an operation
 
-Press `g` to open the dependency tree for the checked service, or for the
+Press `Shift+G` to open the dependency tree for the checked service, or for the
 focused service when no services are checked. When several services are
-checked, `g` opens the operation steps. Press `Tab` to switch between the
-graph and steps.
+checked, `Shift+G` opens the operation steps. With no selection, a Compose group
+header targets all its members. Expand it with `Enter` to focus one member.
+Use `1` for Graph, `2` for Steps, or `Tab` to switch between them.
 
 ![The Gateway dependency graph and Start steps, followed by a completed Start after the readiness check](../assets/dependency-viewer.gif)
 
@@ -136,9 +153,40 @@ The example walks through a shared dependency and a live health probe.
 ## Monitor CPU and memory
 
 Press `Ctrl+P` to open Resources. Compare current CPU and resident memory
-(RSS) alongside service states. The list opens with active services. Press `f`
-to show all services or return to the active list. From the first row, press
-`↑` to choose a sort column.
+(RSS) alongside service states. The list opens with active local processes.
+Press `f` to include stopped services. Press `e` to include external services
+when the header reports hidden rows. These filters work independently, even
+when the list is frozen. From the first row, press `↑` to choose a sort column.
+
+Use `1` for **Services** and `2` for **Environments**. You can also click
+a tab or cycle with `Tab` and `Shift+Tab`. Press `[` and `]` on either tab
+to change environments. Press `Enter` on an environment to list its services.
+Press `e` to compare services from all environments. Sort the **Environment**
+column to group services by where they run.
+
+An environment can be local processes, a local Docker engine such as
+OrbStack, or Docker reached over SSH, TCP or WSL. One supervisor can manage
+services in several environments. The service count includes stopped
+services. A Docker engine may report the capacity of its own VM.
+
+**System** shows the CPU and RAM used by all workloads. **This project**
+shows how much of the same capacity the current project uses. For example,
+one fully occupied core on an eight-core machine is 100% in the service
+row and 12.5% in the environment table. Local usage includes the supervisor
+and local SSH clients. A container shared by multiple services counts once
+per engine. A `~` indicates incomplete measurements.
+
+Kranz reads system load locally and on directly connected Linux hosts over
+SSH or WSL. Remote sampling reads CPU and memory counters from `/proc` about
+every two seconds. When only Docker metrics are available, the system
+columns show `—`. Docker service rows show CPU, working set memory and PID
+counts including threads. The first CPU value needs two samples.
+
+**SSH commands** groups services started directly with `ssh`, including
+detached commands. For a supervised SSH command, CPU and RAM measure the
+local client. Remote process metrics are unavailable. The group does not
+assume these commands share a machine. A port forward is a local SSH tunnel.
+Other detached services appear as external with their lifecycle state.
 
 From the dashboard, press `Shift+P` to open resource details for the focused
 service. Press `Esc` to return directly to the dashboard.
@@ -158,8 +206,8 @@ shows where the current session began.
 
 Press `l` from the runtime's service list to see all supervisors. Press `l`
 again to return to the service list you came from, or select a supervisor and
-press `Enter` to open its services. `Tab` switches between runtime totals and
-services across runtimes. Press `Space` to freeze the rows while choosing an
+press `Enter` to open its services. At this level `1` selects **Supervisors**
+and `2` selects **All services**. Press `Space` to freeze the rows while choosing an
 entry.
 
 The same supervisor samples are available to the CLI and MCP. Try the

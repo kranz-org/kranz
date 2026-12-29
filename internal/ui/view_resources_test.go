@@ -65,10 +65,10 @@ func TestResourceModalMouseDrillAndBack(t *testing.T) {
 	if clickRenderedText(t, model, "[l] Supervisors") == nil || !state.all || state.group != "runtime" {
 		t.Fatal("clicking Supervisors from current services did not open the supervisor list")
 	}
-	if clickRenderedText(t, model, "[Tab] All services") == nil || !state.all || state.group != "service" {
+	if clickRenderedText(t, model, "[2] All services") == nil || !state.all || state.group != "service" {
 		t.Fatal("clicking All services did not open the cross-supervisor table")
 	}
-	if clickRenderedText(t, model, "[Tab] Supervisors") == nil || !state.all || state.group != "runtime" {
+	if clickRenderedText(t, model, "[1] Supervisors") == nil || !state.all || state.group != "runtime" {
 		t.Fatal("clicking Supervisors did not restore the overview")
 	}
 	state.loaded = true
@@ -100,12 +100,12 @@ func TestResourceModalMouseDrillAndBack(t *testing.T) {
 	state.loaded = true
 	state.snapshot.Rows = []resource.Row{{Service: "sample-worker"}}
 	clickRenderedText(t, model, "[r] Refresh")
-	if detail := ansi.Strip(model.View()); !strings.Contains(detail, "Last 1 minute · Refresh every 2s") ||
+	if detail := ansi.Strip(model.View()); !strings.Contains(detail, "Last 1 minute    Refresh every 2s") ||
 		strings.Contains(detail, "[r] Refresh every") {
 		t.Fatal("clicking Refresh should update the chart caption")
 	}
 	clickRenderedText(t, model, "[w] Window")
-	if !strings.Contains(ansi.Strip(model.View()), "Last 2 minutes · Refresh every 2s") {
+	if !strings.Contains(ansi.Strip(model.View()), "Last 2 minutes    Refresh every 2s") {
 		t.Fatal("clicking Window should update the chart period")
 	}
 	if clickRenderedText(t, model, "[Esc] Services") == nil || state.service != "" || state.group != "service" {
@@ -144,7 +144,7 @@ func TestResourceModalMouseFooterOnNarrowTerminal(t *testing.T) {
 	state.group, state.loaded = "runtime", true
 	defer model.closeResources()
 
-	if clickRenderedText(t, model, "[r] Refresh · 1s") == nil || resourceIntervals[state.refresh] != 2*time.Second {
+	if clickRenderedText(t, model, "[r] Refresh 1s") == nil || resourceIntervals[state.refresh] != 2*time.Second {
 		t.Fatal("clicking Refresh did not advance to the two-second interval")
 	}
 	clickRenderedText(t, model, "[Space] Freeze rows")
@@ -163,15 +163,15 @@ func TestResourceTableFooterGroupsShortcutsWhenWrapped(t *testing.T) {
 	state.snapshot.Rows = []resource.Row{{Runtime: "sample-runtime", Service: "sample-worker"}}
 
 	const freeze = "[Space] Freeze rows"
-	const refresh = "[r] Refresh · 1s"
+	const refresh = "[r] Refresh 1s"
 	const close = "[Esc] Close"
 	for _, test := range []struct {
 		group      string
 		navigation string
 		controls   string
 	}{
-		{"runtime", "[Enter] Services  [Tab] All services", freeze + "  " + refresh + "  " + close},
-		{"service", "[Enter] Details  [Tab] Supervisors", freeze + "  [f] Active only  " + refresh + "  " + close},
+		{"runtime", "[Enter] Services", freeze + "  " + refresh + "  " + close},
+		{"service", "[Enter] Details", freeze + "  [f] Active only  " + refresh + "  " + close},
 	} {
 		t.Run(test.group, func(t *testing.T) {
 			state.group = test.group
@@ -196,7 +196,7 @@ func TestResourceTableFooterCompactsWhenHeightIsLimited(t *testing.T) {
 	state.group, state.loaded = "runtime", true
 	state.snapshot.Rows = []resource.Row{{Runtime: "sample-runtime"}}
 
-	const want = "[Enter] Services  [Space] Freeze rows\n[r] Refresh · 1s  [Esc] Close"
+	const want = "[Enter] Services  [Space] Freeze rows\n[r] Refresh 1s  [Esc] Close"
 	lines, _ := model.resourceFooter(42, 2)
 	if got := ansi.Strip(strings.Join(lines, "\n")); got != want {
 		t.Fatalf("footer = %q, want %q", got, want)
@@ -466,7 +466,7 @@ func TestResourcePauseTimeSharesStatusLineAtEachLevel(t *testing.T) {
 	for _, loc := range []resourceLocation{{group: "runtime", all: true}, {group: "service"}, {group: "service", service: "sample-worker"}} {
 		s.resourceLocation = loc
 		header := ansi.Strip(strings.Join(m.resourceLayout().header, "\n"))
-		if !strings.Contains(header, "\nPaused at "+stamp+"\nSources · sample-blue (unavailable · Sampling delayed)\n") ||
+		if !strings.Contains(header, "\nPaused at "+stamp+"\nSources  sample-blue (unavailable  Sampling delayed)\n") ||
 			strings.Contains(header, "Supervisor + services") {
 			t.Fatalf("expected timestamp, source warning and a gap below status, got %q", header)
 		}
@@ -515,5 +515,174 @@ func TestSupervisorModalFitsRows(t *testing.T) {
 	}
 	if strings.Contains(ansi.Strip(m.renderHeader()), "Ctrl+P") {
 		t.Fatal("dashboard header includes the resource shortcut")
+	}
+}
+
+func TestDockerHostShareAndServiceDetail(t *testing.T) {
+	m := newTestModel()
+	m.width, m.height, m.ready = 120, 30, true
+	m.openResources()
+	defer m.closeResources()
+	state := &m.resources
+	host := resource.HostUsage{Runtime: "shop", Name: "docker/lab", Transport: "ssh", Platform: "linux/arm64", CPUs: 8, Memory: 8 << 30, CPUPercent: new(12.5), UsedMemory: new(uint64(1 << 30)), MemoryPercent: new(12.5)}
+	host.System = &resource.SystemUsage{CPUPercent: new(62.0), MemoryPercent: new(75.0), UsedMemory: new(uint64(6 << 30))}
+	row := resource.Row{Runtime: "shop", Host: host.Name, Kind: "service", Service: "worker", External: true, CPU: new(100.0), RSS: new(uint64(1 << 30)), ProcessCount: new(4), State: "running"}
+	snap := resource.Snapshot{Hosts: []resource.HostUsage{{Runtime: "shop", Name: "local", CPUs: 4}, host}, Rows: []resource.Row{row}}
+	m.handleResourceResult(resourceResultMsg{generation: state.generation, session: m.sessionGeneration, snapshot: snap})
+	render := func() string { return ansi.Strip(m.renderResources()) }
+	for _, want := range []string{"[1] Services", "[2] Environments", "Local processes", "4 CPUs", "[e] Show external", "[ / ] Environment"} {
+		if !strings.Contains(render(), want) {
+			t.Fatalf("missing %s in %s", want, render())
+		}
+	}
+	clickRenderedText(t, m, "[2] Environments")
+	if !state.hostsView || !strings.Contains(render(), "System load unavailable") {
+		t.Fatal("missing hosts overview or unavailable measurement")
+	}
+	m.handleKeyMsg(keyMessage("]"))
+	for _, want := range []string{"Environment", "System", "This project", "lab (Docker via SSH)", "Linux ARM64", "8 CPUs", "8 GiB RAM", "62.0%", "75.0%", "6.00 GiB", "12.5%", "1.00 GiB"} {
+		if !strings.Contains(render(), want) {
+			t.Fatalf("missing %s in %s", want, render())
+		}
+	}
+	for width := 24; width <= 120; width++ {
+		m.width = width
+		if lipgloss.Width(m.renderResources()) > width {
+			t.Fatalf("host overflow at %d", width)
+		}
+	}
+	m.width = 120
+	clickRenderedText(t, m, "[1] Services")
+	if state.hostsView || !strings.Contains(render(), "worker") || !strings.Contains(render(), "[e] All environments") {
+		t.Fatalf("host selection lost %s", render())
+	}
+	m.handleKeyMsg(keyMessage("["))
+	clickRenderedText(t, m, "[e] Show external")
+	if text := render(); !strings.Contains(text, "worker") || !strings.Contains(text, "lab (Docker via SSH)") || !strings.Contains(text, "100.0%") || strings.Contains(text, "Total") {
+		t.Fatalf("expected per-core row without mixed total: %s", text)
+	}
+	for width := 32; width <= 120; width++ {
+		m.width = width
+		if lipgloss.Width(m.renderResources()) > width {
+			t.Fatalf("overflow at %d", width)
+		}
+	}
+	m.width = 120
+	state.service = "worker"
+	snap.Rows[0].History = []resource.Point{{CPU: row.CPU, RSS: row.RSS}}
+	m.handleResourceResult(resourceResultMsg{generation: state.generation, session: m.sessionGeneration, snapshot: snap})
+	if text := render(); !strings.Contains(text, "Linux ARM64") || !strings.Contains(text, "Host share  12.5% CPU  12.5% RAM") || strings.Contains(text, "No process samples") {
+		t.Fatalf("wrong host detail: %s", text)
+	}
+}
+
+func TestResourceHostNavigation(t *testing.T) {
+	m := newTestModel()
+	m.width, m.height, m.ready = 110, 26, true
+	m.openResources()
+	defer m.closeResources()
+	s := &m.resources
+	key := func(k string) { m.handleKeyMsg(keyMessage(k)) }
+	snap := resource.Snapshot{
+		Hosts: []resource.HostUsage{{Name: "local"}, {Name: "docker/east"}, {Name: "docker/west"}},
+		Rows: []resource.Row{
+			{Service: "editor", State: "running"},
+			{Service: "web", State: "running", Host: "docker/east", External: true},
+			{Service: "worker", State: "stopped", Host: "docker/east", External: true},
+			{Service: "cache", State: "running", Host: "docker/west", External: true},
+		},
+	}
+	refresh := func() {
+		m.handleResourceResult(resourceResultMsg{generation: s.generation, session: m.sessionGeneration, snapshot: snap})
+	}
+	refresh()
+	check := func(name string) {
+		t.Helper()
+		if rows := s.resourceRows(); len(rows) != 1 || rows[0].Service != name {
+			t.Fatalf("expected %s on %s, got %d rows", name, s.host, len(rows))
+		}
+	}
+	check("editor")
+	key("[")
+	check("cache")
+	key("ъ")
+	check("editor")
+	key("2")
+	key("2")
+	if !s.hostsView {
+		t.Fatal("digit must select a tab directly")
+	}
+	layout := m.resourceLayout()
+	clickResourceTextOnRow(t, m, layout.top+len(layout.header)+3, "east (Docker)")
+	key("enter")
+	if s.hostsView {
+		t.Fatal("Enter did not open the selected host")
+	}
+	check("web")
+	key("f")
+	if len(s.resourceRows()) != 2 {
+		t.Fatal("stopped service not restored")
+	}
+	key("f")
+	key(" ")
+	key("tab")
+	if !s.hostsView || !s.paused {
+		t.Fatal("tab did not preserve freeze")
+	}
+	key("х")
+	m.handleKeyMsg(tea.KeyMsg{Type: tea.KeyShiftTab})
+	if s.hostsView || !s.paused {
+		t.Fatal("reverse tab did not preserve freeze")
+	}
+	check("editor")
+	key("]")
+	key(" ")
+	snap.Hosts[1], snap.Hosts[2] = snap.Hosts[2], snap.Hosts[1]
+	refresh()
+	check("web")
+	if s.hostIndex() != 2 {
+		t.Fatal("host index did not follow host name")
+	}
+	key("e")
+	if len(s.resourceRows()) != 3 || !s.showExternal {
+		t.Fatal("all hosts filter")
+	}
+	key("1")
+	key("[")
+	check("web")
+	snap.Hosts = snap.Hosts[:2]
+	snap.Rows = []resource.Row{snap.Rows[0], snap.Rows[3]}
+	refresh()
+	check("editor")
+	key("l")
+	key("2")
+	if !s.all || s.group != "service" {
+		t.Fatal("all services tab")
+	}
+	key("1")
+	if !s.all || s.group != "runtime" {
+		t.Fatal("supervisors tab")
+	}
+}
+
+func TestResourceHostsViewport(t *testing.T) {
+	m := newTestModel()
+	s := &m.resources
+	for i := range 15 {
+		s.snapshot.Hosts = append(s.snapshot.Hosts, resource.HostUsage{Name: fmt.Sprintf("docker/lab-%02d", i), Platform: "linux/arm64", CPUs: 8, Memory: 8 << 30})
+	}
+	s.host = "docker/lab-14"
+	for _, width := range []int{24, 36, 53, 54, 62, 88} {
+		for height := 2; height <= 25; height++ {
+			lines, start, n := m.resourceHostsTable(width, height)
+			if len(lines) > height || len(lines) < 2 || start+n != 15 || !strings.Contains(ansi.Strip(lines[n+environmentHeaderRows(width, height)-1]), "›") {
+				t.Fatalf("selected host off screen at %dx%d", width, height)
+			}
+			for _, line := range lines {
+				if lipgloss.Width(line) > width {
+					t.Fatalf("host table overflow at %d", width)
+				}
+			}
+		}
 	}
 }

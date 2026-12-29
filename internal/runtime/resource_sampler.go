@@ -53,6 +53,11 @@ type resourceFrame struct {
 }
 
 type resourceCurrent struct {
+	reused        bool
+	host          string
+	execution     string
+	measuredAt    int64
+	external      bool
 	state, reason string
 	cpu           *float64
 	rss           *uint64
@@ -74,9 +79,10 @@ type resourceLiveSample struct {
 }
 
 type resourceSourceSample struct {
-	at   int64
-	ok   bool
-	keys map[string]bool
+	hosts []resource.HostUsage
+	at    int64
+	ok    bool
+	keys  map[string]bool
 }
 
 type resourceBaseline struct {
@@ -100,6 +106,8 @@ type resourceMonitor struct {
 	storage            *resourceStorage
 
 	// Used only by the collector goroutine.
+	lastSystem       systemCounters
+	docker           map[string]*dockerSampler
 	previous         map[int]resourceBaseline
 	targets          map[string]service.ResourceTarget
 	transitionCursor uint64
@@ -112,13 +120,14 @@ const totalSeries = "runtime_total"
 
 func newResourceMonitor(storage *resourceStorage) *resourceMonitor {
 	return &resourceMonitor{
-		series: make(map[string]*resourceSeries), runs: make(map[string]bool),
+		docker: make(map[string]*dockerSampler), series: make(map[string]*resourceSeries), runs: make(map[string]bool),
 		storage: storage,
 	}
 }
 
 func (m *resourceMonitor) run(local *app.Local, stop <-chan struct{}, done chan<- struct{}) {
 	defer close(done)
+	defer m.closeDockerSamplers()
 	if m.storage != nil {
 		problem := m.storage.load(func(frame resourceFrame) {
 			m.mu.Lock()
@@ -157,6 +166,7 @@ func (m *resourceMonitor) collect(local *app.Local) {
 	if m.lastStep.IsZero() || elapsed > resourceStaleAfter || at <= start {
 		start, elapsed = at, 0
 		m.previous = nil
+		m.lastSystem = systemCounters{}
 	}
 	m.lastStep = now
 	slices.SortFunc(targets, func(a, b service.ResourceTarget) int { return strings.Compare(a.Key, b.Key) })
@@ -177,11 +187,18 @@ func (m *resourceMonitor) collect(local *app.Local) {
 	frame := resourceFrame{At: at, Updates: make([]resourceUpdate, 0, len(targets)+2)}
 	currents := make(map[string]resourceCurrent, len(targets)+2)
 	nextTargets := make(map[string]service.ResourceTarget, len(targets))
+	dockerRows, hosts := m.sampleDocker(targets, now)
+	localUpdates := make([]resourceUpdate, 0, len(targets)+1)
 	for _, target := range targets {
 		key := seriesKey(target.Key)
 		nextTargets[key] = target
 		current := measuredResources(owned[key], m.previous, key, target.Fingerprint, elapsed)
-		current = serviceResourceCurrent(target, current, len(owned[key]) != 0, scanErr)
+		if target.Docker != nil {
+			current = dockerRows[target.Key]
+		} else {
+			current = serviceResourceCurrent(target, current, len(owned[key]) != 0, scanErr)
+			current.execution = target.Execution
+		}
 		previous, existed := m.targets[key]
 		intervalStart := start
 		if !existed || truncated {
@@ -194,6 +211,9 @@ func (m *resourceMonitor) collect(local *app.Local) {
 			resourceSeriesInfo: resourceSeriesInfo{Key: key, Name: target.Name, Kind: "service"},
 			Readings:           updates, Events: events,
 		})
+		if !target.Detached && target.Docker == nil {
+			localUpdates = append(localUpdates, frame.Updates[len(frame.Updates)-1])
+		}
 	}
 	self := measuredResources(owned[supervisorSeries], m.previous, supervisorSeries, "", elapsed)
 	self.state = "running"
@@ -210,7 +230,23 @@ func (m *resourceMonitor) collect(local *app.Local) {
 		resourceSeriesInfo: resourceSeriesInfo{Key: supervisorSeries, Kind: supervisorSeries},
 		Readings:           []resourceReading{selfReading},
 	})
-	total, readings := totalResources(start, at, frame.Updates, currents)
+	// A supervisor total has a single capacity denominator. Container
+	// metrics are reported separately by engine, never added to local RSS.
+	localUpdates = append(localUpdates, frame.Updates[len(frame.Updates)-1])
+	total, readings := totalResources(start, at, localUpdates, currents)
+	machine := readSystemCounters()
+	localUsage := localHostUsage(total)
+	localUsage.System = machine.usage(m.lastSystem)
+	m.lastSystem = machine
+	if localUsage.System != nil && localUsage.Memory > 0 {
+		for i := range hosts {
+			if hosts[i].System == nil && hosts[i].Transport == "local" && hosts[i].Memory == localUsage.Memory &&
+				strings.HasPrefix(hosts[i].Platform, "linux/") && strings.HasPrefix(localUsage.Platform, "linux/") {
+				hosts[i].System = localUsage.System
+			}
+		}
+	}
+	hosts = append([]resource.HostUsage{localUsage}, hosts...)
 	currents[totalSeries] = total
 	frame.Updates = append(frame.Updates, resourceUpdate{
 		resourceSeriesInfo: resourceSeriesInfo{Key: totalSeries, Kind: totalSeries},
@@ -228,7 +264,7 @@ func (m *resourceMonitor) collect(local *app.Local) {
 	}
 	m.last = at
 	m.scanOK = scanErr == nil
-	m.sourceSamples[m.nextSampleSlot] = resourceSourceSample{at: at, ok: m.scanOK, keys: m.currentKeys}
+	m.sourceSamples[m.nextSampleSlot] = resourceSourceSample{at: at, ok: m.scanOK, keys: m.currentKeys, hosts: hosts}
 	m.nextSampleSlot = (m.nextSampleSlot + 1) % len(m.sourceSamples)
 	m.trim(now.Add(-resource.Retention).UnixNano())
 	m.mu.Unlock()
@@ -373,7 +409,7 @@ func serviceResourceCurrent(target service.ResourceTarget, current resourceCurre
 	}
 	switch {
 	case target.Detached:
-		return resourceCurrent{state: current.state, reason: "External service", partial: true}
+		return resourceCurrent{state: current.state, reason: "External service", external: true, partial: true}
 	case target.State == config.StatusStopped && target.PID == 0:
 		cpu, rss, count := float64(0), uint64(0), 0
 		return resourceCurrent{state: current.state, cpu: &cpu, rss: &rss, processCount: &count}
@@ -394,7 +430,7 @@ func activity(status string) uint8 {
 	switch status {
 	case "stopped":
 		return resourceActivityKnown
-	case "starting", "running", "unhealthy", "stopping":
+	case "starting", "running", "unhealthy", "restarting", "stopping":
 		return resourceActivityKnown | resourceActive
 	default:
 		return 0
@@ -402,6 +438,16 @@ func activity(status string) uint8 {
 }
 
 func targetReadings(start, end int64, previous, target service.ResourceTarget, changes []service.Transition, current resourceCurrent, lastScanOK bool) []resourceReading {
+	if target.Docker != nil {
+		// Reuse the last value briefly in the live view, but record a gap in
+		// history when the daemon has not produced a new measurement.
+		if current.reused {
+			return []resourceReading{{Start: start, End: end, Flags: resourcePartial | activity(current.state)}}
+		}
+		reading := readingFromCurrent(start, end, current)
+		reading.Flags |= activity(current.state)
+		return []resourceReading{reading}
+	}
 	if target.Detached {
 		return []resourceReading{{Start: start, End: end, Flags: resourcePartial}}
 	}

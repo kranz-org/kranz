@@ -86,7 +86,7 @@ func (m *Model) resourceLayout() resourceLayout {
 
 var resourceColumnLabels = map[string]string{
 	"cpu": "CPU", "rss": "Memory", "processes": "PIDs",
-	"runtime": "Runtime", "service": "Service", "state": "State",
+	"environment": "Environment", "runtime": "Runtime", "service": "Service", "state": "State",
 }
 
 func resourceCPU(value *float64) string {
@@ -137,6 +137,8 @@ func (m *Model) renderResources() string {
 		body = []string{style.Render(message)}
 	case state.showDetail():
 		body = layout.detail
+	case state.hostsView:
+		body, _, _ = m.resourceHostsTable(layout.width, layout.bodyHeight)
 	default:
 		body = m.resourceTable(layout.bodyHeight, layout.width)
 	}
@@ -162,29 +164,23 @@ func (m *Model) renderResources() string {
 
 func (m *Model) resourceHeader() []string {
 	state := &m.resources
-	title := "Resources · Supervisors"
+	title := "Resources"
 	runtime := state.runtime
 	if runtime == "" {
 		runtime = m.sessionRecord.Name
 	}
-	if runtime == "" {
-		runtime = "Current supervisor"
+	if !state.all && runtime != "" {
+		title += " / " + resourceLabel(runtime)
 	}
-	switch {
-	case state.supervisor:
-		title = "Resources · " + resourceLabel(runtime) + " / Supervisor"
-	case state.showDetail():
-		title = "Resources · " + resourceLabel(runtime) + " / " + resourceLabel(state.service)
-	case state.all && state.group == "service":
-		title = "Resources · All services"
-	case state.group == "service":
-		title = "Resources · Services / " + resourceLabel(runtime)
+	if state.supervisor {
+		title += " / Supervisor"
+	} else if state.showDetail() {
+		title += " / " + resourceLabel(state.service)
 	}
-	height := m.resourceViewport().height
-	lines := []string{ModalTitleStyle.Padding(0).Render(title)}
-	if height >= 11 {
-		lines = append(lines, "")
-	}
+	v := m.resourceViewport()
+	height, width := v.height, v.width
+	titleLine := ModalTitleStyle.Padding(0).Render(title)
+	tabs := renderModalTabs(state.resourceTabs(), state.secondTab(), width)
 	status, statusStyle := "Live", RunningBadgeStyle
 	switch {
 	case state.paused:
@@ -195,21 +191,87 @@ func (m *Model) resourceHeader() []string {
 		status, statusStyle = "Loading", ContextBarStyle
 	}
 	statusLine := statusStyle.Render(status)
+	if state.singleRuntime() && !state.hostsView && !state.showExternal && len(state.snapshot.Hosts) > 0 && height < 12 {
+		statusLine += HelpSectionStyle.Render("  " + resourceLabel(state.snapshot.Hosts[state.hostIndex()].Environment()))
+	}
 	if state.paused && !state.snapshot.AsOf.IsZero() {
 		statusLine += ContextBarStyle.Render(" at " + state.snapshot.AsOf.Local().Format("15:04:05"))
 	}
-	if state.loaded && !state.paused && !state.showDetail() && !state.sortHeader && state.cursor == 0 {
-		hint := "    [↑] Sort columns"
-		if lipgloss.Width(statusLine)+lipgloss.Width(hint) <= m.resourceViewport().width {
-			statusLine += ContextBarStyle.Render(hint)
+	if n := state.externalCount(); n > 0 && !state.showExternal && (state.host == "" || state.host == "local") {
+		note := fmt.Sprintf("  %d external hidden", n)
+		if lipgloss.Width(statusLine+note) <= width {
+			statusLine += ContextBarStyle.Render(note)
 		}
 	}
-	lines = append(lines, statusLine)
-	if unavailable := resourceUnavailableSources(state.snapshot.Sources, state.snapshot.AsOf); unavailable != "" {
+	selectedEnvironment := state.canFilterResources() && !state.hostsView && state.showExternal && width < 43
+	if selectedEnvironment {
+		if rows := state.resourceRows(); state.cursor < len(rows) {
+			statusLine = statusStyle.Render(status) + "  " + resourceLabel(state.snapshot.Environment(rows[state.cursor]))
+		}
+	}
+	unavailable := resourceUnavailableSources(state.snapshot.Sources, state.snapshot.AsOf)
+	host := m.resourceHostLines()
+	// Use a single title row when it fits. Keep warnings with their status
+	// and leave the entire width for long titles and narrow terminals.
+	gap := width - lipgloss.Width(titleLine) - lipgloss.Width(statusLine)
+	inline := len(tabs) > 0 && unavailable == "" && !selectedEnvironment && gap >= 4
+	lines := []string{titleLine}
+	if inline {
+		lines[0] += strings.Repeat(" ", gap) + statusLine
+	}
+	shortcutRow := 0
+	if len(tabs) > 0 {
+		if height >= 20 && inline {
+			lines = append(lines, "")
+		}
+		lines = append(lines, tabs...)
+		shortcutRow = len(lines) - 1
+	} else if height >= 11 {
+		lines = append(lines, "")
+	}
+	if !inline {
+		lines = append(lines, statusLine)
+	}
+	if unavailable != "" {
 		lines = append(lines, StartingBadgeStyle.Render(unavailable))
+	}
+
+	if len(host) > 0 {
+		// Keep room for the table and wrapped shortcuts on small terminals.
+		if height-len(lines)-len(host) >= 9 {
+			lines = append(lines, "")
+		}
+		lines = append(lines, host...)
 	}
 	if height >= 8 {
 		lines = append(lines, "")
+	}
+
+	// The CPU scale applies to the service rows, not the host percentages.
+	// Reserve the same line as the cursor moves so the table stays put.
+	sortHint := ""
+	if state.loaded && !state.paused && !state.showDetail() && !state.hostsView && !state.sortHeader && state.cursor == 0 {
+		sortHint = "[↑] Sort columns"
+	}
+	remaining := height - len(lines)
+	if width < 48 {
+		remaining -= 2
+	} // Extra footer lines on narrow terminals.
+	if state.loaded && state.canFilterResources() && !state.hostsView && len(state.snapshot.Hosts) > 0 && remaining >= 10 {
+		const scale = "100% CPU = 1 core"
+		if width < lipgloss.Width(sortHint)+4+len(scale) {
+			sortHint = ""
+		}
+		scaleText := scale
+		if width < len(scaleText) {
+			scaleText = ansi.Truncate(scaleText, max(0, width), "…")
+		}
+		lines = append(lines, ContextBarStyle.Render(sortHint+strings.Repeat(" ", max(0, width-lipgloss.Width(scaleText)-lipgloss.Width(sortHint)))+scaleText))
+	} else if sortHint != "" {
+		// In compact views the navigation row can carry the shortcut.
+		if space := width - lipgloss.Width(lines[shortcutRow]) - lipgloss.Width(sortHint); space >= 4 {
+			lines[shortcutRow] += strings.Repeat(" ", space) + ContextBarStyle.Render(sortHint)
+		}
 	}
 	return lines
 }
@@ -236,7 +298,7 @@ func resourceState(asOf time.Time, state, reason string, sample *time.Time) stri
 	if reason != "" {
 		parts = append(parts, resourceLabel(reason))
 	}
-	return strings.Join(parts, " · ")
+	return strings.Join(parts, "  ")
 }
 
 func resourceUnavailableSources(sources []resource.Source, asOf time.Time) string {
@@ -256,7 +318,7 @@ func resourceUnavailableSources(sources []resource.Source, asOf time.Time) strin
 	if len(unavailable) == 0 {
 		return ""
 	}
-	return "Sources · " + strings.Join(unavailable, ", ")
+	return "Sources  " + strings.Join(unavailable, ", ")
 }
 
 func (m *Model) resourceFooter(width, budget int) ([]string, []mouseKeyBinding) {
@@ -264,7 +326,7 @@ func (m *Model) resourceFooter(width, budget int) ([]string, []mouseKeyBinding) 
 	navigation, controls := m.resourceFooterBindings(state.sortHeader, false)
 	lines, bindings := layoutResourceFooterRows(width, budget, navigation, controls)
 	lineCount := len(lines)
-	if state.loaded && !state.paused && !state.showDetail() {
+	if state.loaded && !state.paused && !state.showDetail() && !state.hostsView {
 		for _, sortHeader := range []bool{false, true} {
 			reserveNavigation, reserveControls := m.resourceFooterBindings(sortHeader, true)
 			reserveLines, _ := layoutResourceFooterRows(width, budget, reserveNavigation, reserveControls)
@@ -305,19 +367,18 @@ func (m *Model) resourceFooterBindings(sortHeader, reserveOpen bool) ([]mouseKey
 	} else {
 		rows := state.resourceRows()
 		canOpen := state.cursor < len(rows) && resourceRowCanOpen(state.group, rows[state.cursor])
+		if state.hostsView {
+			canOpen = len(state.snapshot.Hosts) > 0
+		}
 		if state.loaded && !state.showDetail() && (canOpen || reserveOpen) {
 			open := "[Enter] Details"
-			if state.group == "runtime" {
+			if state.group == "runtime" || state.hostsView {
 				open = "[Enter] Services"
 			}
 			navigation = append(navigation, mouseKeyBinding{open, "enter"})
 		}
-		if !state.paused && state.all && len(state.parents) == 0 {
-			toggle := "[Tab] All services"
-			if state.group == "service" {
-				toggle = "[Tab] Supervisors"
-			}
-			navigation = append(navigation, mouseKeyBinding{toggle, "tab"})
+		if state.singleRuntime() && len(state.snapshot.Hosts) > 1 {
+			navigation = append(navigation, mouseKeyBinding{"[ / ] Environment", "]"})
 		}
 		if state.canReturnToServiceList() {
 			navigation = append(navigation, mouseKeyBinding{"[l] Back to services", "l"})
@@ -335,12 +396,24 @@ func (m *Model) resourceFooterBindings(sortHeader, reserveOpen bool) ([]mouseKey
 			space = "[Space] Pause"
 		}
 		controls = append(controls, mouseKeyBinding{space, " "})
-		if state.canFilterResources() {
+		if state.canFilterResources() && !state.hostsView {
 			filter := "[f] Active only"
 			if state.activeOnly {
 				filter = "[f] Show all"
+				if state.localRows != nil {
+					filter = "[f] Show stopped"
+				}
 			}
 			controls = append(controls, mouseKeyBinding{filter, "f"})
+			if state.externalCount() > 0 || state.showExternal || (state.host != "" && state.host != "local") {
+				external := "[e] Show external"
+				if state.host != "" && state.host != "local" {
+					external = "[e] All environments"
+				} else if state.showExternal {
+					external = "[e] Local only"
+				}
+				controls = append(controls, mouseKeyBinding{external, "e"})
+			}
 		}
 		if state.showDetail() {
 			controls = append(controls, mouseKeyBinding{"[w] Window", "w"})
@@ -348,7 +421,7 @@ func (m *Model) resourceFooterBindings(sortHeader, reserveOpen bool) ([]mouseKey
 		if !state.paused {
 			refresh := "[r] Refresh"
 			if !state.showDetail() {
-				refresh += " · " + resourceIntervals[state.refresh].String()
+				refresh += " " + resourceIntervals[state.refresh].String()
 			}
 			controls = append(controls, mouseKeyBinding{refresh, "r"})
 		}
@@ -394,7 +467,11 @@ func (m *Model) resourceTableColumns(width int) []resourceTableColumn {
 	}
 	columns := []resourceTableColumn{{key: name, width: max(0, width)}}
 	active := state.sortField()
-	metrics := []resourceTableColumn{{"cpu", 8}, {"rss", 11}}
+	var metrics []resourceTableColumn
+	if name == "service" && state.showExternal && (len(state.snapshot.Hosts) > 0 && width >= 43 || active == "environment") {
+		metrics = append(metrics, resourceTableColumn{"environment", min(24, max(11, width-width/4-22))})
+	}
+	metrics = append(metrics, resourceTableColumn{"cpu", 8}, resourceTableColumn{"rss", 11})
 	if name == "service" {
 		metrics = append(metrics, resourceTableColumn{"state", 11})
 	}
@@ -548,8 +625,20 @@ func (m *Model) resourceTable(height, width int) []string {
 	}
 	body := []string{header}
 
+	showEnvironment := slices.ContainsFunc(columns, func(c resourceTableColumn) bool { return c.key == "environment" })
 	renderRow := func(row resource.Row, name string, selected bool) string {
-		if row.Partial && row.Kind != "supervisor" {
+		if !showEnvironment {
+			switch {
+			case row.Execution != "", row.Host != "" && state.host != row.Host:
+				label := resourceLabel(state.snapshot.Environment(row))
+				if lipgloss.Width(name+label)+3 <= columns[0].width {
+					name += " [" + label + "]"
+				}
+			case row.Host == "" && isExternalResource(row):
+				name = "[ext] " + name
+			}
+		}
+		if row.Partial && row.Kind != "supervisor" && (row.Host != "" || !isExternalResource(row)) {
 			name = "~ " + name
 		}
 		if state.group == "runtime" {
@@ -562,6 +651,17 @@ func (m *Model) resourceTable(height, width int) []string {
 		line := padPlainLine(name, columns[0].width)
 		for _, column := range columns[1:] {
 			value := resourceTableCell(row, column.key)
+			if column.key == "environment" && row.Kind != "total" {
+				value = resourceLabel(state.snapshot.Environment(row))
+				if lipgloss.Width(value) > column.width {
+					value = strings.TrimPrefix(value, "Local ")
+					if value == "processes" {
+						value = "Local"
+					}
+					value = strings.Replace(value, "Docker via ", "", 1)
+					value = ansi.Truncate(value, column.width, "…")
+				}
+			}
 			if !selected && !stopped {
 				value = resourceCellStyle(column.key, value, row.State).Render(value)
 			}
@@ -607,6 +707,9 @@ func (m *Model) resourceTable(height, width int) []string {
 		message := "No resources to display."
 		if state.activeOnly && state.group == "service" {
 			message = "No active services."
+		}
+		if state.externalCount() > 0 && !state.showExternal && (state.host == "" || state.host == "local") {
+			message = "No local services in this view."
 		}
 		body = append(body, ContextBarStyle.Render(message))
 	}
@@ -731,8 +834,21 @@ func (m *Model) resourceDetail(height int) []string {
 		return []string{"No matching service in this snapshot."}
 	}
 	width := m.resourceViewport().width
+	if row.Host == "" && isExternalResource(*row) && !slices.ContainsFunc(row.History, func(p resource.Point) bool { return p.CPU != nil || p.RSS != nil }) {
+		status := resourceStatusStyle(row.State).Render(resourceLabel(row.State)) + "    External service"
+		if row.Execution == "ssh" {
+			return append([]string{status}, wrapDetailValue("SSH command. Remote process usage is unavailable.", width)...)
+		}
+		return append([]string{status}, wrapDetailValue("CPU and memory are only sampled for managed processes and Docker containers.", width)...)
+	}
 	lines := m.resourceDetailHeader(*row, height, width)
 	if len(row.Processes) == 0 {
+		if row.Host != "" {
+			if len(lines) < height && row.ProcessCount != nil {
+				lines = append(lines, ContextBarStyle.Render(fmt.Sprintf("Docker PIDs  %d  includes threads", *row.ProcessCount)))
+			}
+			return lines
+		}
 		if len(lines) < height {
 			lines = append(lines, "No process samples.")
 		}
@@ -851,15 +967,18 @@ func (m *Model) resourceDetailHeader(row resource.Row, height, width int) []stri
 	if ansi.StringWidth(metrics) > width && height >= 2 {
 		lines = []string{cpu, memory}
 	}
+	if host := m.resourceHostDetail(row, width); len(host) > 0 && len(lines)+len(host) < height {
+		lines = append(host, lines...)
+	}
 	processRows := 1
 	if len(row.Processes) > 0 {
 		processRows = 2
 	}
 	if row.State != "" || row.Reason != "" || row.Partial {
-		status := strings.Trim(resourceState(time.Time{}, row.State, row.Reason, nil), " ·")
+		status := strings.TrimSpace(resourceState(time.Time{}, row.State, row.Reason, nil))
 		if row.Partial {
 			if status != "" {
-				status += " · "
+				status += "  "
 			}
 			status += "partial sample"
 		}
@@ -894,13 +1013,13 @@ func (m *Model) resourceDetailHeader(row resource.Row, height, width int) []stri
 			visible := height - len(lines) - 2 // Section heading and column labels.
 			if count := len(row.Processes); count > visible {
 				offset := min(m.resources.detailOffset, resourceDetailProcessMaxOffset(count, visible))
-				rangeLabel := fmt.Sprintf(" · %d–%d / %d", offset+1, offset+visible, count)
+				rangeLabel := fmt.Sprintf("  %d–%d / %d", offset+1, offset+visible, count)
 				if lipgloss.Width(heading+rangeLabel) <= width {
 					heading += rangeLabel
 				}
 			}
-			if table.compactRoot && lipgloss.Width(heading+" · * root") <= width {
-				heading += " · * root"
+			if table.compactRoot && lipgloss.Width(heading+"  * root") <= width {
+				heading += "  * root"
 			}
 			lines = append(lines, PanelTitleStyle.Render(heading))
 		}
@@ -964,9 +1083,9 @@ func (m *Model) resourceDetailTrends(row resource.Row, width, height int, cpuSty
 	caption := window.caption
 	if !m.resources.paused {
 		interval := resourceIntervals[m.resources.refresh].String()
-		caption += " · Refresh every " + interval
+		caption += "    Refresh every " + interval
 		if lipgloss.Width(caption) > width {
-			caption = window.caption + " · " + interval
+			caption = window.caption + "  " + interval
 		}
 	}
 	indent := min(labelWidth, max(0, width-lipgloss.Width(caption)))

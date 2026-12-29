@@ -120,7 +120,7 @@ make dev
 ./bin/kranz-dev -C examples/dependency-viewer
 ```
 
-Press `g` on `gateway` to see dependencies above it and dependents below. Start
+Press `Shift+G` on `gateway` to see dependencies above it and dependents below. Start
 it with `s` to watch readiness, queued services, and the one-shot schema job
 change in the graph. The [playground walkthrough](../docs/examples/dependency-viewer.md)
 also shows how to toggle liveness and preview a selected batch.
@@ -159,6 +159,13 @@ an observe-only detached service to demonstrate partial runtime totals.
 The [shutdown progress example](shutdown-progress/README.md) uses two services
 with slow graceful stops. Watch shutdown count down, cancel between services,
 or quit the TUI and let the supervisor finish.
+
+## Environments: Podman, local Docker, and remote SSH
+
+The [environments example](environments/README.md) is an opt-in multi-environment
+playground combining a local process, a local Podman container and `podman exec`
+job, a local Docker/OrbStack Compose stack, and a remote SSH Docker Compose stack
+with port forwarding (disabled by default until configured).
 
 ## Reference configuration
 

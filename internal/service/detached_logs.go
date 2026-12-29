@@ -5,10 +5,14 @@ import (
 	"fmt"
 
 	"github.com/kranz-org/kranz/internal/config"
+	"github.com/kranz-org/kranz/internal/dockerengine"
 )
 
 func (m *Manager) startDetachedLogs(svc *Service) {
-	if svc == nil || svc.Config.Lifecycle.Logs == nil || (svc.Status() != config.StatusRunning && svc.Status() != config.StatusUnhealthy) {
+	if svc == nil {
+		return
+	}
+	if svc.Config.Lifecycle.Logs == nil || (svc.Status() != config.StatusRunning && svc.Status() != config.StatusUnhealthy) {
 		return
 	}
 	m.logsMu.Lock()
@@ -25,23 +29,28 @@ func (m *Manager) startDetachedLogs(svc *Service) {
 
 func (m *Manager) followDetachedLogs(ctx context.Context, svc *Service, action config.Action, follower *detachedLogFollower) {
 	defer close(follower.done)
-	id := config.ActionID{OwnerKind: config.ActionOwnerLifecycle, Owner: svc.Name, Name: "logs"}
-	resultCh := make(chan ActionResult, 1)
-	go func() {
-		result, _ := m.actions.runDefinition(ctx, id, action, func(entry CapturedOutput) {
-			svc.AppendLogAtSource(entry.CapturedAt, entry.Source, entry.Text)
-		})
-		resultCh <- result
+	defer func() {
+		m.logsMu.Lock()
+		if m.detachedLogs[svc.Name] == follower {
+			delete(m.detachedLogs, svc.Name)
+		}
+		m.logsMu.Unlock()
 	}()
-	result := <-resultCh
+	if spec := svc.Config.ContainerRuntime; spec != nil && spec.Container != "" {
+		client := dockerengine.NewClient(dockerengine.Target{
+			ConnectionName: spec.ConnectionName, SSH: spec.SSH, WSL: spec.WSL, Docker: spec.Docker,
+		})
+		defer client.Close()
+		m.followContainerLogs(ctx, client, dockerLogTarget{svc: svc, id: spec.Container}, 100)
+		return
+	}
+	id := lifecycleActionID(svc.Name, "logs")
+	result, _ := m.actions.runDefinition(ctx, id, action, func(entry CapturedOutput) {
+		svc.AppendLogAtSource(entry.CapturedAt, entry.Source, entry.Text)
+	})
 	if ctx.Err() == nil {
 		svc.AppendLog(fmt.Sprintf("[Kranz] Detached log follower %s · exit %d", result.Status.String(), result.ExitCode))
 	}
-	m.logsMu.Lock()
-	if m.detachedLogs[svc.Name] == follower {
-		delete(m.detachedLogs, svc.Name)
-	}
-	m.logsMu.Unlock()
 }
 
 func (m *Manager) stopDetachedLogs(name string) {

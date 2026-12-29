@@ -113,6 +113,7 @@ func cloneAutonomousConfig(source *Config) (*Config, error) {
 	}
 	restoreEnvironmentSpecs(&clone, source, nil)
 	clone.Source = source.Source
+	clone.ComposeOrder = append([]string(nil), source.ComposeOrder...)
 	clone.ServiceOrder = append([]string(nil), source.ServiceOrder...)
 	clone.ActionGroupOrder = append([]string(nil), source.ActionGroupOrder...)
 	clone.Paths = append([]string(nil), source.Paths...)

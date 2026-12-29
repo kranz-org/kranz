@@ -297,3 +297,13 @@ func TestResourceRPCSelectsSupervisorSeparatelyFromServiceName(t *testing.T) {
 		t.Fatalf("resource list = %+v, %v", list, err)
 	}
 }
+
+func TestResourceExternalFlagSurvivesStaleSample(t *testing.T) {
+	current := serviceResourceCurrent(service.ResourceTarget{Detached: true, State: config.StatusRunning}, resourceCurrent{}, false, nil)
+	series := resourceSeries{current: [4]resourceLiveSample{{at: 1, resourceCurrent: current}}}
+	end := int64(resourceStaleAfter) + 2
+	row := summarizeResources("shop", series, end, end, end, false, true)
+	if !row.External || row.State != "stale" || row.CPU != nil || row.RSS != nil {
+		t.Fatalf("wrong source for stale sample: %+v", row)
+	}
+}

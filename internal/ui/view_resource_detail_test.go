@@ -48,9 +48,9 @@ func TestResourceDetailShowsScaledTrendsAndKeepsProcessesScrollable(t *testing.T
 	first := view()
 	for _, label := range []string{
 		"CPU 12.5%   Memory 10.0 MiB    running",
-		"Last 1 minute · Refresh every 1s\nCPU", "15% │", "10% │", "0% │", "⣿\n\nMemory", "12 MiB │", "8 MiB │", "0 MiB │",
+		"Last 1 minute    Refresh every 1s\nCPU", "15% │", "10% │", "0% │", "⣿\n\nMemory", "12 MiB │", "8 MiB │", "0 MiB │",
 		"× stop  ◆ restart",
-		"\nPer-PID usage · 1–", "Name\n7100  12.5%  10.0 MiB  runner root", "7101  12.5%  10.0 MiB  sample job",
+		"\nPer-PID usage  1–", "Name\n7100  12.5%  10.0 MiB  runner root", "7101  12.5%  10.0 MiB  sample job",
 	} {
 		if !strings.Contains(first, label) {
 			t.Errorf("resource detail is missing %q", label)
@@ -169,7 +169,7 @@ func TestResourceDetailPrioritizesCurrentMetricsOnShortTerminal(t *testing.T) {
 		}
 	}
 	got := ansi.Strip(strings.Join(lines, "\n"))
-	for _, label := range []string{"CPU 12.5%\nMemory 10.0 MiB", "0–20% │⣶", "0–10 MiB │⣿", "Last 1 minute · 1s", "now"} {
+	for _, label := range []string{"CPU 12.5%\nMemory 10.0 MiB", "0–20% │⣶", "0–10 MiB │⣿", "Last 1 minute  1s", "now"} {
 		if !strings.Contains(got, label) {
 			t.Errorf("compact detail is missing %q", label)
 		}

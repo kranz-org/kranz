@@ -42,7 +42,7 @@ func (m *Model) dependencyStatusSnapshot(svc *app.ServiceSnapshot) dependencySer
 			details = append(details, ContextBarStyle.Render(fmt.Sprintf("exit %d", svc.State.ExitCode)))
 		}
 	} else {
-		details = append(details, strings.ToLower(serviceStatusLabel(svc.State.Status, visual)))
+		details = append(details, strings.ToLower(serviceDisplayStatus(svc, visual)))
 	}
 
 	checks := svc.Config.HealthCheck

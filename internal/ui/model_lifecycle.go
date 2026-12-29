@@ -221,6 +221,9 @@ func (m *Model) selectedTargetNames() []string {
 		return names
 	}
 	if len(m.selected) == 0 {
+		if stack := m.focusedStack(); stack != "" {
+			return m.stackTargetNames(stack)
+		}
 		if svc := m.FocusedService(); svc != nil {
 			return []string{svc.Name}
 		}
@@ -249,6 +252,9 @@ func (m *Model) selectedTargetLabel(names []string) string {
 			}
 			return "tag " + row.Tag
 		}
+	}
+	if stack := m.focusedStack(); stack != "" && len(m.selected) == 0 {
+		return "stack " + stack
 	}
 	if len(names) > 1 {
 		return fmt.Sprintf("%d selected services", len(names))
@@ -426,6 +432,10 @@ func (m *Model) handleConfirmServiceStartKeys(msg tea.KeyMsg) (tea.Model, tea.Cm
 }
 
 func (m *Model) restartSelectedService() (tea.Model, tea.Cmd) {
+	if stack := m.focusedStack(); stack != "" {
+		m.openDependencyViewer(m.stackTargetNames(stack), "restart")
+		return m, nil
+	}
 	svc := m.FocusedService()
 	if svc == nil {
 		return m, nil

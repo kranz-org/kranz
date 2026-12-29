@@ -93,3 +93,36 @@ func sameResourceProcessUser(handle windows.Handle, sid *windows.SID) bool {
 func filetimeTicks(t windows.Filetime) uint64 {
 	return uint64(t.HighDateTime)<<32 | uint64(t.LowDateTime)
 }
+
+var getSystemTimes = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetSystemTimes")
+var globalMemoryStatus = windows.NewLazySystemDLL("kernel32.dll").NewProc("GlobalMemoryStatusEx")
+
+func readSystemCounters() systemCounters {
+	var c systemCounters
+	var idle, kernel, user windows.Filetime
+	if ok, _, _ := getSystemTimes.Call(uintptr(unsafe.Pointer(&idle)), uintptr(unsafe.Pointer(&kernel)), uintptr(unsafe.Pointer(&user))); ok != 0 {
+		c.total = filetimeTicks(kernel) + filetimeTicks(user)
+		c.idle = filetimeTicks(idle)
+	}
+	c.memory, c.used = systemMemory()
+	return c
+}
+
+func resourcePhysicalMemory() uint64 { total, _ := systemMemory(); return total }
+
+func localExecutionContext() string { return "" }
+
+func systemMemory() (uint64, uint64) {
+	var info struct {
+		Length, Load uint32
+		TotalPhys    uint64
+		Available    uint64
+		Remaining    [5]uint64
+	}
+	info.Length = uint32(unsafe.Sizeof(info))
+	ok, _, _ := globalMemoryStatus.Call(uintptr(unsafe.Pointer(&info)))
+	if ok == 0 {
+		return 0, 0
+	}
+	return info.TotalPhys, info.TotalPhys - info.Available
+}

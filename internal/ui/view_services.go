@@ -26,7 +26,11 @@ func (m *Model) serviceCounts() (running, pending, stopped int) {
 	for _, svc := range m.allServices {
 		switch svc.State.Status {
 		case config.StatusRunning, config.StatusUnhealthy:
-			running++
+			if d := svc.State.Docker; d != nil && d.Status == "restarting" {
+				pending++
+			} else {
+				running++
+			}
 		case config.StatusStarting, config.StatusStopping:
 			pending++
 		default:
@@ -55,6 +59,8 @@ func (m *Model) renderServiceColumn(width, height int) string {
 		details = m.renderActionDetails(width, detailHeight)
 	} else if m.listMode == listServices && m.focusedActionGroup != "" {
 		details = m.renderActionGroupDetails(m.focusedActionGroup, width, detailHeight)
+	} else if stack := m.focusedStack(); stack != "" {
+		details = m.renderComposeStackDetails(stack, width, detailHeight)
 	} else if m.listMode == listTags {
 		if svc := m.focusedTagService(); svc != nil {
 			details = m.renderServiceDetails(svc, width, detailHeight)
@@ -162,7 +168,12 @@ func (m *Model) renderServiceListRow(index int, row actionListRow, width int) st
 	focused := index == m.focusedServiceListRow()
 	switch row.Kind {
 	case actionRowService:
+		if row.ComposeChild {
+			return m.renderComposeChildLine(row.Service, width, focused)
+		}
 		return m.renderServiceOwnerLine(row.Service, width, focused)
+	case actionRowComposeStack:
+		return m.renderComposeStackLine(row.Stack, width, focused)
 	case actionRowGroup:
 		disclosure := "▸"
 		if m.expandedActionOwner[actionOwnerKey(config.ActionOwnerGroup, row.Group)] {
@@ -241,6 +252,55 @@ func actionRunName(name string, run uint32) string {
 	return name
 }
 
+func (m *Model) renderComposeStackLine(stack string, width int, focused bool) string {
+	members := m.composeStackServices(stack)
+	disclosure := "▸"
+	if m.expandedComposeStacks[stack] {
+		disclosure = "▾"
+	}
+	visual, _, running := m.stackStatus(members)
+	selectedCount := 0
+	for _, svc := range members {
+		if m.selected[svc.Name] {
+			selectedCount++
+		}
+	}
+	sel := selectionIndicator(len(members) > 0 && selectedCount == len(members))
+	if selectedCount > 0 && selectedCount < len(members) {
+		sel = RunningBadgeStyle.Render("[–]")
+	}
+	summary := fmt.Sprintf("  %d/%d", running, len(members))
+	targetBadge := ""
+	if len(members) > 0 {
+		if badge := serviceTargetBadge(members[0]); badge != "" {
+			targetBadge = "  " + ContextBarStyle.Render(badge)
+		}
+	}
+	line := "  " + sel + " " + serviceStatusIndicator(visual) + " " + ContextBarStyle.Render(disclosure) + " " + ServiceNameStyle.Render(stack) + ContextBarStyle.Render(summary) + targetBadge
+	return renderListLine(line, width, focused)
+}
+
+func (m *Model) renderComposeChildLine(svc *app.ServiceSnapshot, width int, focused bool) string {
+	visualState := m.serviceVisualState(svc)
+	selection := selectionIndicator(m.selected[svc.Name])
+	label := composeShortName(svc)
+	line := "      " + selection + " " + serviceStatusIndicator(visualState) + " " + ServiceNameStyle.Render(label)
+	if len(svc.Config.Actions) > 0 {
+		disclosure := "▸"
+		if m.expandedActionOwner[actionOwnerKey(config.ActionOwnerService, svc.Name)] {
+			disclosure = "▾"
+		}
+		line += ContextBarStyle.Render(" " + disclosure)
+	}
+	if visualState == visualQueued {
+		line += StartingBadgeStyle.Render("  queued")
+	}
+	if !focused && svc.State.NewLogCount > 0 {
+		line += NewLogIndicatorStyle.Render(fmt.Sprintf(" +%d", svc.State.NewLogCount))
+	}
+	return renderListLine(withServicePorts(line, svc, width), width, focused)
+}
+
 func (m *Model) renderServiceOwnerLine(svc *app.ServiceSnapshot, width int, focused bool) string {
 	disclosure := " "
 	if len(svc.Config.Actions) > 0 {
@@ -252,6 +312,9 @@ func (m *Model) renderServiceOwnerLine(svc *app.ServiceSnapshot, width int, focu
 	visualState := m.serviceVisualState(svc)
 	selection := selectionIndicator(m.selected[svc.Name])
 	line := "  " + selection + " " + serviceStatusIndicator(visualState) + " " + ServiceNameStyle.Render(svc.Name)
+	if badge := serviceTargetBadge(svc); badge != "" {
+		line += "  " + ContextBarStyle.Render(badge)
+	}
 	if visualState == visualQueued {
 		line += StartingBadgeStyle.Render("  queued")
 	}
@@ -261,7 +324,7 @@ func (m *Model) renderServiceOwnerLine(svc *app.ServiceSnapshot, width int, focu
 	if disclosure != " " {
 		line += ContextBarStyle.Render(" " + disclosure)
 	}
-	return renderListLine(line, width, focused)
+	return renderListLine(withServicePorts(line, svc, width), width, focused)
 }
 
 func renderListLine(line string, width int, focused bool) string {
@@ -343,6 +406,7 @@ func (m *Model) renderTagPanel(width, height int) string {
 				}
 				visualState := m.serviceVisualState(row.Service)
 				line = fmt.Sprintf("%s  %s %s %s", marker, check, serviceStatusIndicator(visualState), row.Service.Name)
+				line = withServicePorts(line, row.Service, contentWidth)
 			}
 			line = ansi.Truncate(line, contentWidth, "…")
 			if lipgloss.Width(line) < contentWidth {
@@ -399,6 +463,18 @@ func serviceStatusIndicator(state serviceVisualState) string {
 	}
 }
 
+func serviceDisplayStatus(svc *app.ServiceSnapshot, visual serviceVisualState) string {
+	if d := svc.State.Docker; d != nil {
+		if d.Status == "restarting" {
+			return "Restarting"
+		}
+		if visual == visualRunning && d.Health == "healthy" {
+			return "Healthy"
+		}
+	}
+	return serviceStatusLabel(svc.State.Status, visual)
+}
+
 func serviceStatusLabel(status config.ServiceStatus, state serviceVisualState) string {
 	if status == config.StatusStopping {
 		return "Stopping"
@@ -424,10 +500,18 @@ func serviceStatusLabel(status config.ServiceStatus, state serviceVisualState) s
 }
 
 func (m *Model) serviceVisualState(svc *app.ServiceSnapshot) serviceVisualState {
+	if d := svc.State.Docker; d != nil {
+		if d.Status == "restarting" || d.Health == "starting" {
+			return visualStarting
+		}
+		if d.Health == "unhealthy" {
+			return visualUnhealthy
+		}
+	}
 	switch svc.State.Status {
 	case config.StatusUnknown:
 		if svc.Config.IsDetached() {
-			if svc.Config.Lifecycle.Status == nil {
+			if svc.Config.Lifecycle.Status == nil && svc.Config.ComposeRuntime == nil {
 				return visualExternal
 			}
 			if !svc.StatusObserved {
@@ -446,6 +530,9 @@ func (m *Model) serviceVisualState(svc *app.ServiceSnapshot) serviceVisualState 
 		return visualUnhealthy
 	}
 
+	if svc.Config.IsDetached() && dockerTarget(svc) != nil && svc.State.Docker == nil {
+		return visualChecking
+	}
 	checkConfig := svc.Config.HealthCheck
 	if checkConfig == nil {
 		return visualRunning

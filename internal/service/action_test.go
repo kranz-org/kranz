@@ -192,6 +192,34 @@ func TestActionRunnerSerializesOwnerAndAllowsIndependentOwners(t *testing.T) {
 	}
 }
 
+func TestLifecycleLogsAllowStackStop(t *testing.T) {
+	runner := newTestActionRunner(t.TempDir(), nil)
+	t.Cleanup(runner.Shutdown)
+	logs := lifecycleActionID("shop", "logs")
+	follower := config.Action{Command: testutil.Script(t, "sleep", "10s")}
+	done := make(chan error, 1)
+	go func() {
+		_, err := runner.RunDefinition(context.Background(), logs, follower)
+		done <- err
+	}()
+	waitForActionStatus(t, runner, logs, ActionRunning)
+
+	stop := lifecycleActionID("shop", "stop")
+	command := config.Action{Command: testutil.Script(t, "exit", "0")}
+	result, err := runner.RunDefinition(context.Background(), stop, command)
+	if err != nil || result.Status != ActionSucceeded {
+		t.Fatalf("stop with live logs: %s, %v", result.Status, err)
+	}
+	_, err = runner.RunDefinition(context.Background(), logs, command)
+	var busy *ActionBusyError
+	if !errors.As(err, &busy) || busy.Running != logs {
+		t.Fatalf("expected duplicate log follower to be rejected, got %v", err)
+	}
+	if !runner.Cancel(logs) || !errors.Is(<-done, context.Canceled) {
+		t.Fatal("log follower did not remain cancellable after stop")
+	}
+}
+
 func TestActionRunnerRejectsInteractiveAndUnknownActions(t *testing.T) {
 	interactive := true
 	runner := newTestActionRunner(t.TempDir(), map[string]config.Action{

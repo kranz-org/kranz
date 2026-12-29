@@ -248,6 +248,13 @@ func (l *Local) snapshotOf(svc *service.Service) *ServiceSnapshot {
 		CanStart:        svc.CanStart(),
 		CanStop:         svc.CanStop(),
 	}
+	// Keep the internal operation clock for dependency and restart bookkeeping.
+	// Docker uptime is only known once the engine reports the actual start.
+	if snapshot.State.Docker != nil {
+		snapshot.State.StartedAt = snapshot.State.Docker.StartedAt
+	} else if visibleConfig.ComposeRuntime != nil || visibleConfig.ContainerRuntime != nil {
+		snapshot.State.StartedAt = time.Time{}
+	}
 	if l.healthChecker != nil {
 		if h := l.healthChecker.GetHealth(svc.Name); h != nil {
 			readiness, liveness := h.Probes()
@@ -260,6 +267,15 @@ func (l *Local) snapshotOf(svc *service.Service) *ServiceSnapshot {
 				Readiness:  readiness,
 				Liveness:   liveness,
 			}
+		}
+	}
+	// The checker assumes success for absent probes. Do not report that
+	// assumption as an observed Docker health check.
+	if visibleConfig.HealthCheck == nil {
+		if d := snapshot.State.Docker; d != nil {
+			snapshot.Health = HealthSnapshot{Observed: d.Health != "", Ready: d.Health == "healthy", Alive: d.Health == "healthy"}
+		} else if visibleConfig.ComposeRuntime != nil || visibleConfig.ContainerRuntime != nil {
+			snapshot.Health = HealthSnapshot{}
 		}
 	}
 	if snapshot.State.Cause == nil {

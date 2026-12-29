@@ -151,6 +151,7 @@ func (m *Model) handleCloseAndChooseResult(closeErr error) (tea.Model, tea.Cmd) 
 	m.pendingReloadRemoved = nil
 	m.pendingReloadFingerprint = ""
 	m.configChanged = false
+	m.configReloading = false
 	m.configCheckError = ""
 	m.reloadRequested = false
 	m.mode = ModeRuntimeLost
@@ -289,6 +290,7 @@ func (m *Model) installSession(record kranzruntime.SessionRecord, client *kranzr
 	m.pendingReloadRemoved = nil
 	m.pendingReloadFingerprint = ""
 	m.configChanged = false
+	m.configReloading = false
 	m.configCheckError = ""
 	m.reloadRequested = false
 	m.mode = ModeNormal

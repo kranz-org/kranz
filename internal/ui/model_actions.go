@@ -15,14 +15,77 @@ func actionOwnerKey(kind config.ActionOwnerKind, owner string) string {
 	return string(kind) + "\x00" + owner
 }
 
+func composeStackName(svc *app.ServiceSnapshot) string {
+	if svc == nil || svc.Config.ComposeRuntime == nil || svc.Config.ComposeRuntime.IsStackRow || svc.Config.ComposeRuntime.StackName == svc.Name {
+		return ""
+	}
+	return svc.Config.ComposeRuntime.StackName
+}
+
+// On initial focus the cursor may point into a collapsed stack before the
+// user has explicitly visited its header. Resolve the visible row in both cases.
+func (m *Model) focusedStack() string {
+	if m.listMode != listServices || m.focusedAction != nil || m.focusedActionGroup != "" {
+		return ""
+	}
+	if m.focusedComposeStack != "" {
+		return m.focusedComposeStack
+	}
+	stack := composeStackName(m.FocusedService())
+	if m.expandedComposeStacks[stack] {
+		return ""
+	}
+	return stack
+}
+
+func (m *Model) stackTargetNames(stack string) []string {
+	members := m.composeStackServices(stack)
+	names := make([]string, 0, len(members))
+	for _, svc := range members {
+		names = append(names, svc.Name)
+	}
+	return names
+}
+
+func (m *Model) composeStackServices(stack string) []*app.ServiceSnapshot {
+	if stack == "" {
+		return nil
+	}
+	var out []*app.ServiceSnapshot
+	for _, svc := range m.services {
+		if composeStackName(svc) == stack {
+			out = append(out, svc)
+		}
+	}
+	return out
+}
+
 func (m *Model) serviceListRows() []actionListRow {
 	rows := make([]actionListRow, 0, len(m.services)+len(m.cfg.ActionGroups))
-	for _, svc := range m.services {
-		rows = append(rows, actionListRow{Kind: actionRowService, Service: svc})
+	appendService := func(svc *app.ServiceSnapshot, stack string) {
+		rows = append(rows, actionListRow{Kind: actionRowService, Service: svc, Stack: stack, ComposeChild: stack != ""})
 		if m.expandedActionOwner[actionOwnerKey(config.ActionOwnerService, svc.Name)] {
 			for _, id := range m.actionIDsFor(config.ActionOwnerService, svc.Name) {
 				rows = append(rows, actionListRow{Kind: actionRowAction, Service: svc, Action: id})
 				rows = append(rows, m.actionParamRows(id)...)
+			}
+		}
+	}
+	seenStacks := make(map[string]bool)
+	for _, svc := range m.services {
+		stack := composeStackName(svc)
+		if stack == "" {
+			appendService(svc, "")
+			continue
+		}
+		if seenStacks[stack] {
+			continue
+		}
+		seenStacks[stack] = true
+		rows = append(rows, actionListRow{Kind: actionRowComposeStack, Stack: stack})
+		if m.expandedComposeStacks[stack] {
+			for _, child := range m.composeStackServices(stack) {
+				appendService(child, stack)
 			}
 		}
 	}
@@ -50,6 +113,7 @@ func (m *Model) actionIDsFor(kind config.ActionOwnerKind, owner string) []config
 
 func (m *Model) focusedServiceListRow() int {
 	rows := m.serviceListRows()
+	stack := m.focusedStack()
 	for index, row := range rows {
 		// A parameter focus names exactly one row. Matching a value focus
 		// loosely would return the parameter's own row, which sits above its
@@ -80,11 +144,11 @@ func (m *Model) focusedServiceListRow() int {
 		if m.focusedAction == nil && m.focusedActionGroup != "" && row.Kind == actionRowGroup && row.Group == m.focusedActionGroup {
 			return index
 		}
-		if m.focusedAction == nil && m.focusedActionGroup == "" && row.Kind == actionRowService {
-			svc := m.FocusedService()
-			if svc != nil && row.Service == svc {
-				return index
-			}
+		if stack != "" && row.Kind == actionRowComposeStack && row.Stack == stack {
+			return index
+		}
+		if m.focusedAction == nil && m.focusedActionGroup == "" && stack == "" && row.Kind == actionRowService && row.Service == m.FocusedService() {
+			return index
 		}
 	}
 	if len(rows) > 0 {
@@ -101,10 +165,14 @@ func (m *Model) focusServiceListRow(index int) {
 	row := rows[index]
 	m.focusedAction = nil
 	m.focusedActionGroup = ""
+	m.focusedComposeStack = ""
 	m.focusedParam = nil
 	switch row.Kind {
 	case actionRowService:
 		m.focusServiceByName(row.Service.Name)
+		m.resetActionView()
+	case actionRowComposeStack:
+		m.focusedComposeStack = row.Stack
 		m.resetActionView()
 	case actionRowGroup:
 		m.focusedActionGroup = row.Group
@@ -221,6 +289,12 @@ func (m *Model) openFocusedListItem() (tea.Cmd, bool) {
 			m.focusedParam = nil
 			return nil, true
 		}
+		return nil, true
+	}
+	if stack := m.focusedStack(); stack != "" {
+		m.focusedComposeStack = stack
+		m.expandedComposeStacks[stack] = !m.expandedComposeStacks[stack]
+		m.detailOffset = 0
 		return nil, true
 	}
 	return nil, m.toggleFocusedActionOwner()
