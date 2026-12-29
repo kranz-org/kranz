@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/kranz-org/kranz/internal/processid"
+	"golang.org/x/sys/unix"
 )
 
 // /proc exposes times in USER_HZ, which is 100 on supported Linux architectures.
@@ -107,4 +108,62 @@ func resourceProcessFromLinuxFields(pid int, fields []string, pageSize uint64) (
 		}
 	}
 	return process, true
+}
+
+func resourcePhysicalMemory() uint64 {
+	var info unix.Sysinfo_t
+	if unix.Sysinfo(&info) != nil {
+		return 0
+	}
+	total := uint64(info.Totalram) * uint64(info.Unit)
+	if limit := readLinuxCgroupMemoryLimit(); limit > 0 && (total == 0 || limit < total) {
+		return limit
+	}
+	return total
+}
+
+func readLinuxCgroupMemoryLimit() uint64 {
+	for _, path := range []string{
+		"/sys/fs/cgroup/memory.max",
+		"/sys/fs/cgroup/memory/memory.limit_in_bytes",
+	} {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		raw := strings.TrimSpace(string(data))
+		if raw == "" || raw == "max" {
+			continue
+		}
+		limit, err := strconv.ParseUint(raw, 10, 64)
+		if err == nil && limit > 0 && limit < 1<<60 {
+			return limit
+		}
+	}
+	return 0
+}
+
+func localExecutionContext() string {
+	if os.Getenv("WSL_DISTRO_NAME") != "" || os.Getenv("WSL_INTEROP") != "" {
+		return "wsl"
+	}
+	if data, err := os.ReadFile("/proc/version"); err == nil {
+		lower := strings.ToLower(string(data))
+		if strings.Contains(lower, "microsoft") || strings.Contains(lower, "wsl") {
+			return "wsl"
+		}
+	}
+	for _, marker := range []string{"/.dockerenv", "/run/.containerenv"} {
+		if _, err := os.Stat(marker); err == nil {
+			return "container"
+		}
+	}
+	return ""
+}
+
+func readSystemCounters() systemCounters {
+	stat, _ := os.ReadFile("/proc/stat")
+	mem, _ := os.ReadFile("/proc/meminfo")
+	cpu, _, _ := strings.Cut(string(stat), "\n")
+	return parseProcCounters(cpu + "\n" + string(mem))
 }

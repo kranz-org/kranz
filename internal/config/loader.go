@@ -181,6 +181,25 @@ func mergeConfig(base, override *Config) error {
 		base.UI.Logs = &value
 	}
 	mergeDefaults(&base.Defaults, override.Defaults)
+	if len(override.Connections) > 0 {
+		if base.Connections == nil {
+			base.Connections = make(map[string]Connection, len(override.Connections))
+		}
+		for name, conn := range override.Connections {
+			base.Connections[name] = conn
+		}
+	}
+	if len(override.Compose) > 0 {
+		if base.Compose == nil {
+			base.Compose = make(map[string]ComposeStack, len(override.Compose))
+		}
+		for _, name := range override.ComposeNames() {
+			if _, exists := base.Compose[name]; !exists {
+				base.ComposeOrder = append(base.ComposeOrder, name)
+			}
+			base.Compose[name] = override.Compose[name]
+		}
+	}
 	if base.Services == nil {
 		base.Services = make(map[string]Service)
 	}
@@ -248,6 +267,46 @@ func mergeService(base, override Service, mergeDependencies bool) Service {
 	}
 	if override.Description != "" {
 		base.Description = override.Description
+	}
+	if override.Connection != "" {
+		base.Connection = override.Connection
+	}
+	if override.Docker != nil {
+		cp := *override.Docker
+		cp.Files = append([]string(nil), override.Docker.Files...)
+		base.Docker = &cp
+	}
+	if len(override.Forward) > 0 {
+		base.Forward = append([]string(nil), override.Forward...)
+	}
+	if override.ComposeRuntime != nil {
+		cp := *override.ComposeRuntime
+		cp.SSH = cloneSSHConfig(override.ComposeRuntime.SSH)
+		cp.WSL = cloneWSLConfig(override.ComposeRuntime.WSL)
+		cp.Docker = cloneDockerConfig(override.ComposeRuntime.Docker)
+		cp.Files = append([]string(nil), override.ComposeRuntime.Files...)
+		cp.StackServices = append([]string(nil), override.ComposeRuntime.StackServices...)
+		base.ComposeRuntime = &cp
+	}
+	if override.ContainerRuntime != nil {
+		cp := *override.ContainerRuntime
+		cp.SSH = cloneSSHConfig(override.ContainerRuntime.SSH)
+		cp.WSL = cloneWSLConfig(override.ContainerRuntime.WSL)
+		cp.Docker = cloneDockerConfig(override.ContainerRuntime.Docker)
+		base.ContainerRuntime = &cp
+	}
+	if override.ForwardRuntime != nil {
+		cp := *override.ForwardRuntime
+		cp.SSH = cloneSSHConfig(override.ForwardRuntime.SSH)
+		cp.Forwards = append([]ForwardSpec(nil), override.ForwardRuntime.Forwards...)
+		base.ForwardRuntime = &cp
+	}
+	if override.RemoteRuntime != nil {
+		cp := *override.RemoteRuntime
+		cp.SSH = cloneSSHConfig(override.RemoteRuntime.SSH)
+		cp.WSL = cloneWSLConfig(override.RemoteRuntime.WSL)
+		cp.Docker = cloneDockerConfig(override.RemoteRuntime.Docker)
+		base.RemoteRuntime = &cp
 	}
 	if override.Dir != "" {
 		base.Dir = override.Dir
@@ -535,6 +594,7 @@ func loadNative(data []byte) (*Config, error) {
 // recordDeclarationOrder captures the document ordering of services, action
 // groups, and the actions each of them owns.
 func recordDeclarationOrder(cfg *Config, data []byte) {
+	cfg.ComposeOrder = mappingKeyOrder(data, "compose")
 	cfg.ServiceOrder = mappingKeyOrder(data, "services")
 	for name, service := range cfg.Services {
 		service.ActionOrder = mappingKeyOrder(data, "services", name, "actions")
@@ -679,6 +739,9 @@ func DiscoverFiles(directory string) ([]string, error) {
 
 // applyDefaults fills values omitted by individual services.
 func applyDefaults(cfg *Config) error {
+	if err := expandConnectionsAndCompose(cfg); err != nil {
+		return err
+	}
 	defDir := cfg.Defaults.Dir
 	if defDir == "" {
 		defDir = "."

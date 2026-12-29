@@ -102,3 +102,48 @@ func readResourceProcesses() (map[int]resourceProcess, error) {
 	}
 	return processes, nil
 }
+
+func resourcePhysicalMemory() uint64 {
+	value, _ := unix.SysctlUint64("hw.memsize")
+	return value
+}
+
+func localExecutionContext() string { return "" }
+
+// The two Mach statistics flavors use 32-bit words. In vm_statistics64,
+// compressor_page_count follows four words, nine uint64s, two words and four uint64s.
+type darwinHostStats func(uint32, int32, *uint32, *uint32) int32
+
+var darwinSystemSample = sync.OnceValue(func() func() systemCounters {
+	var hostSelf func() uint32
+	var stats, stats64 darwinHostStats
+	for name, fn := range map[string]any{"mach_host_self": &hostSelf, "host_statistics": &stats, "host_statistics64": &stats64} {
+		addr, err := purego.Dlsym(purego.RTLD_DEFAULT, name)
+		if err != nil {
+			return func() systemCounters { return systemCounters{} }
+		}
+		purego.RegisterFunc(fn, addr)
+	}
+	host := hostSelf()
+	return func() systemCounters {
+		var c systemCounters
+		var cpu [4]uint32
+		count := uint32(len(cpu))
+		if stats(host, 3, &cpu[0], &count) == 0 && count == 4 {
+			c.idle = uint64(cpu[2])
+			for _, v := range cpu {
+				c.total += uint64(v)
+			}
+		}
+		var vm [64]uint32
+		count = uint32(len(vm))
+		if stats64(host, 4, &vm[0], &count) == 0 && count >= 33 {
+			// Active, wired and compressed pages, excluding inactive cache.
+			c.used = (uint64(vm[1]) + uint64(vm[3]) + uint64(vm[32])) * uint64(os.Getpagesize())
+			c.memory = physicalMemory()
+		}
+		return c
+	}
+})
+
+func readSystemCounters() systemCounters { return darwinSystemSample()() }

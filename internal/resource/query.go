@@ -110,15 +110,16 @@ func (o Options) Normalize() (Options, error) {
 }
 
 type Snapshot struct {
-	AsOf        time.Time `json:"as_of"`
-	WindowStart time.Time `json:"window_start"`
-	WindowEnd   time.Time `json:"window_end"`
-	Group       string    `json:"group_by"`
-	Sort        string    `json:"sort"`
-	Order       string    `json:"order"`
-	Sources     []Source  `json:"sources"`
-	Rows        []Row     `json:"rows"`
-	Supervisor  *Row      `json:"supervisor,omitempty"`
+	Hosts       []HostUsage `json:"hosts,omitempty"`
+	AsOf        time.Time   `json:"as_of"`
+	WindowStart time.Time   `json:"window_start"`
+	WindowEnd   time.Time   `json:"window_end"`
+	Group       string      `json:"group_by"`
+	Sort        string      `json:"sort"`
+	Order       string      `json:"order"`
+	Sources     []Source    `json:"sources"`
+	Rows        []Row       `json:"rows"`
+	Supervisor  *Row        `json:"supervisor,omitempty"`
 }
 
 type Source struct {
@@ -131,6 +132,10 @@ type Source struct {
 }
 
 type Row struct {
+	Host      string `json:"host,omitempty"`
+	Execution string `json:"execution,omitempty"`
+	// External services have no supervisor-owned process. Docker supplies its own metrics.
+	External          bool       `json:"external,omitempty"`
 	Runtime           string     `json:"runtime"`
 	Service           string     `json:"service,omitempty"`
 	Kind              string     `json:"kind"`
@@ -185,12 +190,14 @@ func Combine(opts Options, snapshots []Snapshot) Snapshot {
 		Group: opts.Group, Sort: opts.Sort, Order: opts.Order, Rows: []Row{}, Sources: []Source{}}
 	for _, snapshot := range snapshots {
 		result.Rows = append(result.Rows, snapshot.Rows...)
+		result.Hosts = append(result.Hosts, snapshot.Hosts...)
 		if !opts.All && len(snapshots) == 1 {
 			result.Supervisor = snapshot.Supervisor
 		}
 		result.Sources = append(result.Sources, snapshot.Sources...)
 	}
 	slices.SortFunc(result.Sources, func(a, b Source) int { return strings.Compare(a.Runtime, b.Runtime) })
+	slices.SortStableFunc(result.Hosts, func(a, b HostUsage) int { return strings.Compare(a.Runtime, b.Runtime) })
 	SortRows(result.Rows, opts.Sort, opts.Order)
 	if opts.Limit > 0 && len(result.Rows) > opts.Limit {
 		result.Rows = result.Rows[:opts.Limit]

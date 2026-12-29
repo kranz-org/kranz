@@ -35,6 +35,7 @@ type ProcessManager struct {
 	outputMaxBytes   uint64
 	stdoutPending    string
 	stderrPending    string
+	waitDelay        time.Duration // optional limit for draining inherited output pipes after exit
 	waitDone         chan struct{}
 	waitErr          error
 }
@@ -228,8 +229,9 @@ func (pm *ProcessManager) launch(cmd *exec.Cmd, env map[string]string) (int, err
 		cmd.Env = append(cmd.Env, fmt.Sprintf("%s=%s", k, v))
 	}
 
-	// Non-file writers make os/exec own the stream-copy goroutines. Wait then
-	// cannot complete until both streams have been copied into their buffers.
+	// Non-file writers make os/exec own the stream-copy goroutines.
+	// By default Wait drains both streams completely.
+	cmd.WaitDelay = pm.waitDelay
 	cmd.Stdout = processOutputWriter{process: pm, buffer: pm.stdout, source: "stdout"}
 	cmd.Stderr = processOutputWriter{process: pm, buffer: pm.stderr, source: "stderr"}
 

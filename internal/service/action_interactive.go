@@ -38,7 +38,7 @@ func (r *ActionRunner) PrepareInteractive(id config.ActionID) (*exec.Cmd, func(e
 		r.mu.Unlock()
 		return nil, nil, fmt.Errorf("action %s/%s is not interactive", id.Owner, id.Name)
 	}
-	owner := actionOwner{kind: id.OwnerKind, name: id.Owner}
+	owner := actionOwnerFor(id)
 	if running, busy := r.active[owner]; busy {
 		r.mu.Unlock()
 		return nil, nil, &ActionBusyError{Requested: id, Running: running.id}
@@ -140,7 +140,7 @@ func (r *ActionRunner) acquireInteractiveLocked(ctx context.Context, id config.A
 		r.mu.Unlock()
 		return config.Action{}, "", fmt.Errorf("action %s/%s is not interactive", id.Owner, id.Name)
 	}
-	owner := actionOwner{kind: id.OwnerKind, name: id.Owner}
+	owner := actionOwnerFor(id)
 	if running, busy := r.active[owner]; busy {
 		r.mu.Unlock()
 		return config.Action{}, "", &ActionBusyError{Requested: id, Running: running.id}
@@ -180,7 +180,7 @@ func (r *ActionRunner) acquireInteractiveLocked(ctx context.Context, id config.A
 // AcquireInteractive. The caller supplies the exit code and PID it observed
 // running the command itself, since the runner never executed it.
 func (r *ActionRunner) CompleteInteractive(id config.ActionID, lease string, exitCode, pid int, runErr error) (ActionResult, error) {
-	owner := actionOwner{kind: id.OwnerKind, name: id.Owner}
+	owner := actionOwnerFor(id)
 	r.mu.Lock()
 	active, ok := r.active[owner]
 	if !ok || active.id != id || active.lease != lease {

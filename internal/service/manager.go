@@ -39,6 +39,8 @@ type Manager struct {
 	pendingDesired       *config.Config
 	statusMu             sync.Mutex
 	statusMonitors       map[string]*statusMonitor
+	composeMu            sync.Mutex
+	composeMonitors      map[string]*composeProjectMonitor
 	logsMu               sync.Mutex
 	detachedLogs         map[string]*detachedLogFollower
 	prereqMu             sync.Mutex
@@ -657,6 +659,7 @@ func NewManager(cfg *config.Config) *Manager {
 		actions:              NewActionRunner(cfg, defaultActionLogBuffer),
 		listenerScanInterval: 2 * time.Second,
 		statusMonitors:       make(map[string]*statusMonitor),
+		composeMonitors:      make(map[string]*composeProjectMonitor),
 		detachedLogs:         make(map[string]*detachedLogFollower),
 		prereqSatisfied:      make(map[prereqKey]bool),
 		prereqRuns:           make(map[prereqKey]*prereqRun),
@@ -674,6 +677,7 @@ func NewManager(cfg *config.Config) *Manager {
 			m.startStatusMonitor(name)
 		}
 	}
+	m.reconcileComposeMonitors(cfg)
 
 	return m
 }

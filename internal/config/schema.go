@@ -15,11 +15,14 @@ type Config struct {
 	Runtime                RuntimeConfig               `yaml:"runtime,omitempty"`
 	UI                     UIConfig                    `yaml:"ui,omitempty"`
 	Defaults               Defaults                    `yaml:"defaults,omitempty"`
+	Connections            map[string]Connection       `yaml:"connections,omitempty"`
+	Compose                map[string]ComposeStack     `yaml:"compose,omitempty"`
 	Services               map[string]Service          `yaml:"services,omitempty"`
 	ActionGroups           map[string]ActionGroup      `yaml:"action_groups,omitempty"`
 	Include                []IncludeSpec               `yaml:"include,omitempty"`
 	Overrides              []string                    `yaml:"overrides,omitempty"`
 	Protected              map[string]any              `yaml:"protected,omitempty"`
+	ComposeOrder           []string                    `yaml:"-"`
 	ServiceOrder           []string                    `yaml:"-"`
 	ActionGroupOrder       []string                    `yaml:"-"`
 	Source                 SourceFormat                `yaml:"-"`
@@ -229,9 +232,16 @@ type Service struct {
 	UI                   ServiceUIConfig             `yaml:"ui,omitempty"`
 	Command              string                      `yaml:"command,omitempty"`
 	Description          string                      `yaml:"description,omitempty"`
+	Connection           string                      `yaml:"connection,omitempty"`
+	Docker               *ServiceDockerConfig        `yaml:"docker,omitempty"`
+	Forward              []string                    `yaml:"forward,omitempty"`
 	Supervision          SupervisionMode             `yaml:"supervision,omitempty"`
 	StopOnExit           *bool                       `yaml:"stop_on_exit,omitempty"`
 	Lifecycle            LifecycleConfig             `yaml:"lifecycle,omitempty"`
+	ContainerRuntime     *ContainerRuntimeSpec       `yaml:"-"`
+	ComposeRuntime       *ComposeRuntimeSpec         `yaml:"-"`
+	ForwardRuntime       *ForwardRuntimeSpec         `yaml:"-"`
+	RemoteRuntime        *RemoteRuntimeSpec          `yaml:"-"`
 	Dir                  string                      `yaml:"dir,omitempty"`
 	Shell                string                      `yaml:"shell,omitempty"`
 	Ports                []int                       `yaml:"ports,omitempty"`
@@ -673,6 +683,7 @@ func (s *ServiceStatus) UnmarshalJSON(data []byte) error {
 
 // ServiceState is a concurrency-safe snapshot of mutable service state.
 type ServiceState struct {
+	Docker *DockerState  `json:"docker,omitempty"`
 	Status ServiceStatus `json:"status"`
 	// Run numbers this service's executions the way an action's run numbers
 	// its invocations. It is the stable address a log query, a transition, and
@@ -752,4 +763,34 @@ type Notification struct {
 	Level   LogLevel
 	Service string
 	Message string
+}
+
+// DockerState describes an observed container independently of Kranz lifecycle operations.
+type DockerState struct {
+	Image        string       `json:"image,omitempty"`
+	RestartCount int          `json:"restart_count,omitempty"`
+	Status       string       `json:"status"`
+	Health       string       `json:"health,omitempty"`
+	StartedAt    time.Time    `json:"started_at,omitzero"`
+	Ports        []DockerPort `json:"ports,omitempty"`
+}
+
+// DockerPort has no host port when Docker only exposes it inside the container network.
+type DockerPort struct {
+	LoopbackOnly  bool   `json:"loopback_only,omitempty"`
+	HostPort      int    `json:"host_port,omitempty"`
+	ContainerPort int    `json:"container_port"`
+	Protocol      string `json:"protocol"`
+}
+
+func (p DockerPort) String() string {
+	target := fmt.Sprintf("%d/%s", p.ContainerPort, p.Protocol)
+	if p.HostPort == 0 {
+		return target
+	}
+	value := fmt.Sprintf("%d → %s", p.HostPort, target)
+	if p.LoopbackOnly {
+		value += " (loopback)"
+	}
+	return value
 }
