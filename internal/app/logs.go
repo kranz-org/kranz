@@ -289,19 +289,21 @@ func resolveLogTargets(cfg *config.Config, selectors []string, withActions bool)
 		return targets, nil
 	}
 	for _, selector := range selectors {
+		// Compose members are named stack/service. Resolve an exact service
+		// before interpreting the slash as an owner/action separator.
+		if _, ok := cfg.Services[selector]; ok {
+			add(logTarget{address: selector, service: selector})
+			if withActions {
+				addOwnedActions(cfg, config.ActionOwnerService, selector, add)
+			}
+			continue
+		}
 		if strings.Contains(selector, "/") {
 			id, ok := findActionID(cfg, selector)
 			if !ok {
 				return nil, &LogQueryError{Code: "action_not_found", Selector: selector, Message: fmt.Sprintf("action %q was not found", selector), Hint: "Actions are named OWNER/ACTION."}
 			}
 			add(actionLogTarget(id))
-			continue
-		}
-		if _, ok := cfg.Services[selector]; ok {
-			add(logTarget{address: selector, service: selector})
-			if withActions {
-				addOwnedActions(cfg, config.ActionOwnerService, selector, add)
-			}
 			continue
 		}
 		matchedTag := false

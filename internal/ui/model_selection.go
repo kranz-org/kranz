@@ -39,6 +39,7 @@ func (m *Model) moveFocus(next int) {
 	m.focused = next
 	m.focusedAction = nil
 	m.focusedActionGroup = ""
+	m.focusedComposeStack = ""
 	m.detailOffset = 0
 	m.logOffset = 0
 	m.logAnchor = 0
@@ -118,15 +119,22 @@ func (m *Model) toggleAllSelection() {
 	}
 }
 
-func (m *Model) selectFocusedServiceGraph(closure func([]string) map[string]bool, toggle bool) {
-	svc := m.FocusedService()
-	if m.listMode == listTags {
-		svc = m.focusedTagService()
+func (m *Model) focusedGraphTargets() []string {
+	if stack := m.focusedStack(); stack != "" {
+		return m.stackTargetNames(stack)
 	}
-	if svc == nil {
+	if svc := m.serviceInDetails(); svc != nil {
+		return []string{svc.Name}
+	}
+	return nil
+}
+
+func (m *Model) selectFocusedServiceGraph(closure func([]string) map[string]bool, toggle bool) {
+	roots := m.focusedGraphTargets()
+	if len(roots) == 0 {
 		return
 	}
-	targets := closure([]string{svc.Name})
+	targets := closure(roots)
 	m.selectedTags = nil
 	if toggle && maps.Equal(m.selected, targets) {
 		clear(m.selected)
@@ -140,9 +148,7 @@ func (m *Model) expandSelectionGraph(closure func([]string) map[string]bool) {
 	if len(m.selected) > 0 || len(m.selectedTags) > 0 {
 		roots = m.selectedTargetNames()
 	}
-	if svc := m.serviceInDetails(); svc != nil {
-		roots = append(roots, svc.Name)
-	}
+	roots = append(roots, m.focusedGraphTargets()...)
 	if len(roots) == 0 {
 		return
 	}
@@ -206,6 +212,7 @@ func (m *Model) toggleListMode() {
 		m.listMode = listTags
 		m.focusedAction = nil
 		m.focusedActionGroup = ""
+		m.focusedComposeStack = ""
 	} else {
 		m.listMode = listServices
 	}
@@ -217,6 +224,28 @@ func (m *Model) toggleListMode() {
 }
 
 func (m *Model) toggleFocusedSelection() {
+	if stack := m.focusedStack(); stack != "" {
+		members := m.composeStackServices(stack)
+		if len(members) == 0 {
+			return
+		}
+		m.selectedTags = nil
+		allSelected := true
+		for _, svc := range members {
+			if !m.selected[svc.Name] {
+				allSelected = false
+				break
+			}
+		}
+		for _, svc := range members {
+			if allSelected {
+				delete(m.selected, svc.Name)
+			} else {
+				m.selected[svc.Name] = true
+			}
+		}
+		return
+	}
 	svc := m.FocusedService()
 	if svc == nil {
 		return
@@ -321,7 +350,7 @@ func (m *Model) serviceInDetails() *app.ServiceSnapshot {
 	if m.listMode == listTags {
 		return m.focusedTagService()
 	}
-	if m.focusedAction != nil || m.focusedActionGroup != "" {
+	if m.focusedAction != nil || m.focusedActionGroup != "" || m.focusedStack() != "" {
 		return nil
 	}
 	return m.FocusedService()

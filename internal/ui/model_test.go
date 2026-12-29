@@ -1505,3 +1505,46 @@ func TestSelectAllSkipsDisabledServices(t *testing.T) {
 		t.Fatalf("second select all = %#v, want an empty selection", model.selected)
 	}
 }
+
+func TestCtrlLShowsProgressFailureAndRetry(t *testing.T) {
+	t.Setenv("TERM", "dumb") // Disable the independent terminal background probe.
+	path := filepath.Join(t.TempDir(), "kranz.yaml")
+	write := func(content string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("project: Shop\nservices:\n  api: {command: sleep 1}\n")
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := NewModelWithOptions(cfg, "test", ModelOptions{ConfigPaths: []string{path}})
+	defer m.Shutdown()
+	m.width, m.height, m.ready = 120, 28, true
+	write("project: Shop\nservices: [")
+	m.Update(m.checkConfigChanges()())
+	if !m.configChanged || m.configReloading {
+		t.Fatal("passive check should only flag the edit")
+	}
+	reload := func() {
+		t.Helper()
+		_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlL})
+		header := ansi.Strip(m.renderHeader())
+		if cmd == nil || !strings.Contains(header, "RELOADING CONFIG") || strings.Contains(header+m.contextMessage(), "Ctrl+L") {
+			t.Fatalf("missing reload progress: %q", header)
+		}
+		m.Update(cmd())
+	}
+	reload()
+	if m.mode != ModeNotifications || !strings.Contains(ansi.Strip(m.View()), "Reload failed") || !m.configChanged || m.configReloading {
+		t.Fatal("failed reload did not show the error and retain the pending edit")
+	}
+	m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	write("project: Shop\nservices:\n  api: {command: sleep 2}\n")
+	reload()
+	if m.configChanged || m.configReloading || m.cfg.Services["api"].Command != "sleep 2" {
+		t.Fatal("retry did not apply the corrected configuration")
+	}
+}

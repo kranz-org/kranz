@@ -231,3 +231,37 @@ func TestActionLogCachePreservesBlankCapturedLine(t *testing.T) {
 		t.Fatalf("captured blank output was lost or trailing output was added: %#v", output)
 	}
 }
+
+func TestLogCacheReadsComposeServiceAndItsActionSeparately(t *testing.T) {
+	const name = "shop/api"
+	cfg := &config.Config{
+		Project: "Shop",
+		Services: map[string]config.Service{
+			name: {Actions: map[string]config.Action{"status": {Command: testutil.Script(t, "echo", "action output")}}, ActionOrder: []string{"status"}},
+		},
+		ServiceOrder: []string{name},
+	}
+	local := app.NewLocal(cfg, nil, app.Options{})
+	local.AppendLogForTest(name, "service output")
+	model := NewModelWithOptions(cfg, "test", ModelOptions{App: local})
+	defer model.Shutdown()
+	target := app.ServiceRunTarget(name)
+	model.refreshVisibleLogCaches()
+	local.AppendLogForTest(name, "second line")
+	model.refreshVisibleLogCaches()
+	entries := model.cachedLogEntries(target)
+	if len(entries) != 2 || entries[0].Raw != "service output" || entries[1].Raw != "second line" {
+		t.Fatalf("service log cache = %v", entries)
+	}
+	id := config.ActionID{OwnerKind: config.ActionOwnerService, Owner: name, Name: "status"}
+	if _, err := local.RunAction(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	model.focusedAction = &id
+	model.refreshVisibleLogCaches()
+	if !slices.ContainsFunc(model.cachedActionLogRecords(app.ActionRunTarget(id), 1), func(line cachedActionLogLine) bool {
+		return line.text == "action output"
+	}) {
+		t.Fatal("nested action output missing")
+	}
+}

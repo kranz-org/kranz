@@ -186,6 +186,8 @@ func (m *Model) handleDashboardWheel(msg tea.MouseMsg) (tea.Model, tea.Cmd, bool
 
 func (m *Model) handleDashboardTextControl(rendered string, msg tea.MouseMsg) (tea.Model, tea.Cmd, bool) {
 	switch {
+	case msg.Y == 0 && renderedTextHit(rendered, msg.X, msg.Y, topologyShortcut):
+		m.openTopology()
 	case renderedTextHit(rendered, msg.X, msg.Y, "[?] help"):
 		m.openHelp()
 	case renderedTextHit(rendered, msg.X, msg.Y, "[1]"):
@@ -247,14 +249,22 @@ func (m *Model) handleServiceRowClick(row, listHeight, column int) tea.Cmd {
 	m.focusServiceListRow(index)
 	owner := ""
 	switch rows[index].Kind {
-	case actionRowService:
-		if column >= checkboxMinColumn && column <= checkboxMaxColumn {
+	case actionRowService, actionRowComposeStack:
+		indent := 0
+		if rows[index].ComposeChild {
+			indent = 4
+		}
+		if column >= checkboxMinColumn+indent && column <= checkboxMaxColumn+indent {
 			m.toggleFocusedSelection()
 			return nil
 		}
 		m.selectedTags = nil
 		m.selected = make(map[string]bool)
-		owner = actionOwnerKey(config.ActionOwnerService, rows[index].Service.Name)
+		if rows[index].Kind == actionRowComposeStack {
+			owner = "stack:" + rows[index].Stack
+		} else {
+			owner = actionOwnerKey(config.ActionOwnerService, rows[index].Service.Name)
+		}
 	case actionRowGroup:
 		owner = actionOwnerKey(config.ActionOwnerGroup, rows[index].Group)
 	case actionRowAction:
@@ -426,6 +436,11 @@ func (m *Model) handleOverlayMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			return model, command
 		}
 		return m.closeOverlayOnClick(rendered, msg)
+	case ModeTopology:
+		if renderedTextHit(rendered, msg.X, msg.Y, m.topologyCloseLabel()) {
+			return m.handleInfoModalKeys(keyMessage("esc"))
+		}
+		return m.closeOverlayOnClick(rendered, msg)
 	case ModeHealthHistory, ModeNotifications:
 		return m.closeOverlayOnClick(rendered, msg)
 	case ModeConfirmQuit:
@@ -510,6 +525,16 @@ func (m *Model) handleOverlayWheel(msg tea.MouseMsg) (tea.Model, tea.Cmd, bool) 
 			return model, command, true
 		case tea.MouseButtonWheelDown:
 			model, command := m.handleThemeKeys(keyMessage("down"))
+			return model, command, true
+		}
+	}
+	if m.mode == ModeTopology || m.mode == ModeHealthHistory || m.mode == ModeNotifications {
+		switch msg.Button {
+		case tea.MouseButtonWheelUp:
+			model, command := m.handleInfoModalKeys(keyMessage("up"))
+			return model, command, true
+		case tea.MouseButtonWheelDown:
+			model, command := m.handleInfoModalKeys(keyMessage("down"))
 			return model, command, true
 		}
 	}

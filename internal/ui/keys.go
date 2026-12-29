@@ -49,6 +49,7 @@ type KeyMap struct {
 	Help                    key.Binding
 	ConfigMap               key.Binding
 	Dependencies            key.Binding
+	Topology                key.Binding
 	Resources               key.Binding
 	ServiceUsage            key.Binding
 	ClearSearch             key.Binding
@@ -220,9 +221,13 @@ func DefaultKeyMap() KeyMap {
 		),
 		Resources:    key.NewBinding(key.WithKeys("ctrl+p"), key.WithHelp("Ctrl+P", "resource monitor")),
 		ServiceUsage: key.NewBinding(key.WithKeys("P"), key.WithHelp("Shift+P", "focused service resources")),
-		Dependencies: key.NewBinding(
+		Topology: key.NewBinding(
 			key.WithKeys("g"),
-			key.WithHelp("g", "dependency graph and operation plan"),
+			key.WithHelp("g", "project topology"),
+		),
+		Dependencies: key.NewBinding(
+			key.WithKeys("G", "shift+g"),
+			key.WithHelp("Shift+G", "dependency graph and operation plan"),
 		),
 		ClearSearch: key.NewBinding(
 			key.WithKeys("esc"),

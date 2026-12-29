@@ -272,10 +272,10 @@ func (m *Model) tagDetailLines(tag string, contentWidth int) []string {
 	serviceNames := make(map[string]bool)
 	for _, svc := range services {
 		serviceNames[svc.Name] = true
-		state := serviceStatusLabel(svc.State.Status, m.serviceVisualState(svc))
+		state := serviceDisplayStatus(svc, m.serviceVisualState(svc))
 		stateCounts[state]++
-		for _, portNumber := range svc.Config.Ports {
-			ports[portNumber] = true
+		for _, entry := range mergePortDetailEntries(svc.Config.Ports, svc.DetectedPorts) {
+			ports[entry.port] = true
 		}
 		for _, related := range svc.Config.Tags {
 			if !strings.EqualFold(related, tag) {
@@ -285,7 +285,7 @@ func (m *Model) tagDetailLines(tag string, contentWidth int) []string {
 	}
 
 	statuses := make([]string, 0, len(stateCounts))
-	for _, state := range []string{"Running", "Starting", "Queued", "Stopping", "Unhealthy", "Stopped"} {
+	for _, state := range []string{"Running", "Healthy", "Starting", "Restarting", "Queued", "Stopping", "Unhealthy", "Stopped"} {
 		if count := stateCounts[state]; count > 0 {
 			statuses = append(statuses, fmt.Sprintf("%d %s", count, strings.ToLower(state)))
 		}
@@ -298,14 +298,14 @@ func (m *Model) tagDetailLines(tag string, contentWidth int) []string {
 	serviceParts := make([]string, 0, len(services))
 	externalDependencies := make(map[string]bool)
 	for _, svc := range services {
-		state := serviceStatusLabel(svc.State.Status, m.serviceVisualState(svc))
+		state := serviceDisplayStatus(svc, m.serviceVisualState(svc))
 		part := serviceStatusIndicator(m.serviceVisualState(svc)) + " " + svc.Name + " · " + strings.ToLower(state)
-		if len(svc.Config.Ports) > 0 {
-			configuredPorts := make([]string, 0, len(svc.Config.Ports))
-			for _, portNumber := range svc.Config.Ports {
-				configuredPorts = append(configuredPorts, ":"+strconv.Itoa(portNumber))
-			}
-			part += " · " + strings.Join(configuredPorts, ", ")
+		var labels []string
+		for _, entry := range mergePortDetailEntries(svc.Config.Ports, svc.DetectedPorts) {
+			labels = append(labels, PortStyle.Render(":"+strconv.Itoa(entry.port)))
+		}
+		if len(labels) > 0 {
+			part += " · " + strings.Join(labels, ", ")
 		}
 		serviceParts = append(serviceParts, part)
 		for _, dependency := range svc.Config.DependsOn {
@@ -323,7 +323,7 @@ func (m *Model) tagDetailLines(tag string, contentWidth int) []string {
 	sort.Ints(portNumbers)
 	portParts := make([]string, 0, len(portNumbers))
 	for _, portNumber := range portNumbers {
-		portParts = append(portParts, strconv.Itoa(portNumber))
+		portParts = append(portParts, PortStyle.Render(strconv.Itoa(portNumber)))
 	}
 	if len(portParts) == 0 {
 		portParts = []string{"—"}
@@ -341,7 +341,7 @@ func (m *Model) serviceDetailLines(svc *app.ServiceSnapshot, contentWidth int) [
 	visualState := m.serviceVisualState(svc)
 	lines := []string{
 		serviceStatusIndicator(visualState) + " " + ServiceNameStyle.Render(svc.Name) + "  " +
-			ContextBarStyle.Render(serviceStatusLabel(svc.State.Status, visualState)),
+			ContextBarStyle.Render(serviceDisplayStatus(svc, visualState)),
 	}
 	if svc.Config.Disabled {
 		lines = append(lines, StartingBadgeStyle.Render("DISABLED")+" "+detailValue("manual start only"))
@@ -372,14 +372,31 @@ func (m *Model) serviceDetailLines(svc *app.ServiceSnapshot, contentWidth int) [
 	if result := m.detailProcesses.result; !svc.Config.IsDetached() && result.key == m.detailProcessKey(svc) {
 		processes = result.processes
 	}
-	lines = append(lines, pidDirectoryDetailLines(svc.State.PID, processes, directory, contentWidth)...)
-	lines = append(lines, runtimeDetailLines(svc, contentWidth)...)
+	if d := svc.State.Docker; d != nil {
+		lines = append(lines, runtimeDetailLines(svc, contentWidth)...)
+		lines = append(lines, m.renderPortDetailLines(svc, contentWidth)...)
+		if d.Image != "" {
+			lines = append(lines, detailFieldLines("IMAGE", d.Image, contentWidth)...)
+		}
+		if d.RestartCount > 0 {
+			lines = append(lines, detailFieldLines("RESTARTS", StartingBadgeStyle.Render(strconv.Itoa(d.RestartCount)), contentWidth)...)
+		}
+		if directory != "" {
+			lines = append(lines, wrappedLabeledDetailLines("DIR", directory, contentWidth)...)
+		}
+	} else {
+		lines = append(lines, pidDirectoryDetailLines(svc.State.PID, processes, directory, contentWidth)...)
+		lines = append(lines, runtimeDetailLines(svc, contentWidth)...)
+	}
 	if svc.Config.Description != "" {
 		lines = append(lines, detailFieldLines("ABOUT", svc.Config.Description, contentWidth)...)
 	}
+	if target := serviceTargetDescription(svc); target != "" {
+		lines = append(lines, detailFieldLines("TARGET", target, contentWidth)...)
+	}
 	supervision := string(svc.Config.SupervisionMode())
 	if svc.Config.IsDetached() {
-		if svc.Config.Lifecycle.Status != nil {
+		if svc.Config.Lifecycle.Status != nil || svc.Config.ComposeRuntime != nil {
 			supervision += " · observed"
 		} else {
 			supervision += " · assumed"
@@ -394,7 +411,7 @@ func (m *Model) serviceDetailLines(svc *app.ServiceSnapshot, contentWidth int) [
 		if svc.Config.Lifecycle.Stop != nil {
 			capabilities = append(capabilities, "stop")
 		}
-		if svc.Config.Lifecycle.Status != nil {
+		if svc.Config.Lifecycle.Status != nil || svc.Config.ComposeRuntime != nil {
 			capabilities = append(capabilities, "status")
 		}
 		if svc.Config.Lifecycle.Logs != nil {
@@ -409,7 +426,16 @@ func (m *Model) serviceDetailLines(svc *app.ServiceSnapshot, contentWidth int) [
 	}
 	lines = append(lines, dependencyDetailLines(svc, contentWidth)...)
 	lines = append(lines, prerequisiteDetailLines(svc, contentWidth)...)
-	lines = append(lines, m.renderPortDetailLines(svc, contentWidth)...)
+	if fwd := svc.Config.ForwardRuntime; fwd != nil && len(fwd.Forwards) > 0 {
+		mappings := make([]string, 0, len(fwd.Forwards))
+		for _, f := range fwd.Forwards {
+			mappings = append(mappings, f.Display())
+		}
+		lines = append(lines, detailListItemsLines("FORWARDS", mappings, ", ", contentWidth)...)
+	}
+	if svc.State.Docker == nil {
+		lines = append(lines, m.renderPortDetailLines(svc, contentWidth)...)
+	}
 	detectedPorts := svc.DetectedPorts
 	serviceActive := svc.State.Status != config.StatusStopped
 	lines = append(lines, m.healthDetailLines("READINESS", healthReadiness(svc), m.readinessSummary(svc), detectedPorts, serviceActive, contentWidth)...)
@@ -609,6 +635,10 @@ func (m *Model) scrollDetails(direction int) {
 		}
 	} else if m.listMode == listServices && m.focusedActionGroup != "" {
 		lineCount = 4
+	} else if stack := m.focusedStack(); stack != "" {
+		if members := m.composeStackServices(stack); len(members) > 0 {
+			lineCount = len(m.composeStackDetailLines(stack, members, contentWidth))
+		}
 	} else if m.listMode == listTags {
 		if svc := m.focusedTagService(); svc != nil {
 			lineCount = len(m.serviceDetailLines(svc, contentWidth))
@@ -623,6 +653,17 @@ func (m *Model) scrollDetails(direction int) {
 }
 
 func (m *Model) renderPortDetailLines(svc *app.ServiceSnapshot, contentWidth int) []string {
+	if d := svc.State.Docker; d != nil {
+		var lines []string
+		if len(svc.Config.Ports) > 0 {
+			var declared []string
+			for _, port := range svc.Config.Ports {
+				declared = append(declared, PortStyle.Render(strconv.Itoa(port)))
+			}
+			lines = append(lines, detailListItemsLines("DECLARED", declared, ", ", contentWidth)...)
+		}
+		return append(lines, dockerPortLines(d, contentWidth, false)...)
+	}
 	entries := mergePortDetailEntries(svc.Config.Ports, svc.DetectedPorts)
 	if len(entries) == 0 {
 		if !svc.Config.PortDiscoveryEnabled() {

@@ -47,7 +47,7 @@ func (m *Model) handleKeyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.handleSearchKeys(msg)
 	case ModeHelp:
 		return m.handleHelpKeys(msg)
-	case ModeHealthHistory, ModeNotifications:
+	case ModeHealthHistory, ModeNotifications, ModeTopology:
 		return m.handleInfoModalKeys(msg)
 	case ModeConfirmQuit:
 		return m.handleConfirmQuitKeys(msg)
@@ -242,6 +242,9 @@ func (m *Model) handleViewKey(msg tea.KeyMsg) bool {
 	case key.Matches(msg, m.keys.ConfigMap):
 		m.openConfigMap()
 		return true
+	case key.Matches(msg, m.keys.Topology):
+		m.openTopology()
+		return true
 	case key.Matches(msg, m.keys.Dependencies):
 		m.openDependencies()
 		return true
@@ -257,13 +260,26 @@ func (m *Model) handleViewKey(msg tea.KeyMsg) bool {
 }
 
 func (m *Model) handleInfoModalKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	var delta int
 	switch {
 	case key.Matches(msg, m.keys.Up):
-		m.infoModalOffset = max(0, m.infoModalOffset-1)
+		delta = -1
 	case key.Matches(msg, m.keys.Down):
-		m.infoModalOffset = min(m.maxInfoModalOffset(), m.infoModalOffset+1)
-	case msg.String() == "esc", msg.String() == "q":
+		delta = 1
+	case msg.String() == "pgup":
+		delta = -m.infoModalVisibleHeight()
+	case msg.String() == "pgdown":
+		delta = m.infoModalVisibleHeight()
+	case msg.String() == "home":
+		m.infoModalOffset = 0
+	case msg.String() == "end":
+		m.infoModalOffset = m.maxInfoModalOffset()
+	case msg.String() == "esc", msg.String() == "q", m.mode == ModeTopology && key.Matches(msg, m.keys.Topology):
 		m.mode = ModeNormal
+	}
+	if delta != 0 {
+		last := m.maxInfoModalOffset()
+		m.infoModalOffset = min(last, max(0, min(last, m.infoModalOffset)+delta))
 	}
 	return m, nil
 }

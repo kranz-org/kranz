@@ -175,17 +175,18 @@ func runTags(options kranzcli.GlobalOptions, args []string, stdout io.Writer) er
 
 func listServices(cfg *config.Config, options kranzcli.GlobalOptions, stdout io.Writer, formatter *rowTemplate) error {
 	type entry struct {
-		Name        string   `json:"name"`
-		Description string   `json:"description"`
-		Tags        []string `json:"tags"`
-		DependsOn   []string `json:"depends_on"`
-		Ports       []int    `json:"ports"`
-		Disabled    bool     `json:"disabled"`
+		Name        string            `json:"name"`
+		Description string            `json:"description"`
+		Target      app.ServiceTarget `json:"target"`
+		Tags        []string          `json:"tags"`
+		DependsOn   []string          `json:"depends_on"`
+		Ports       []int             `json:"ports"`
+		Disabled    bool              `json:"disabled"`
 	}
 	entries := make([]entry, 0, len(cfg.Services))
 	for _, name := range cfg.ServiceNames() {
 		svc := cfg.Services[name]
-		entries = append(entries, entry{name, svc.Description, emptyIfNil(svc.Tags), emptyIfNil(svc.DependsOn), emptyIntsIfNil(svc.Ports), svc.Disabled})
+		entries = append(entries, entry{name, svc.Description, app.DescribeServiceTarget(svc), emptyIfNil(svc.Tags), emptyIfNil(svc.DependsOn), emptyIntsIfNil(svc.Ports), svc.Disabled})
 	}
 	if options.Output == kranzcli.OutputJSON {
 		return kranzcli.WriteJSON(stdout, entries)
@@ -194,13 +195,14 @@ func listServices(cfg *config.Config, options kranzcli.GlobalOptions, stdout io.
 		rows := make([]map[string]any, 0, len(entries))
 		for _, item := range entries {
 			rows = append(rows, map[string]any{
-				"Name": item.Name, "Description": item.Description, "Tags": strings.Join(item.Tags, ","),
-				"DependsOn": strings.Join(item.DependsOn, ","), "Ports": joinPortsOrDash(item.Ports), "Disabled": item.Disabled,
+				"Name": item.Name, "Description": item.Description, "Target": item.Target.Label,
+				"Tags": strings.Join(item.Tags, ","), "DependsOn": strings.Join(item.DependsOn, ","),
+				"Ports": joinPortsOrDash(item.Ports), "Disabled": item.Disabled,
 			})
 		}
 		return formatter.write(stdout, map[string]any{
-			"Name": "NAME", "Description": "DESCRIPTION", "Tags": "TAGS",
-			"DependsOn": "DEPENDS ON", "Ports": "PORTS", "Disabled": "DISABLED",
+			"Name": "NAME", "Description": "DESCRIPTION", "Target": "TARGET",
+			"Tags": "TAGS", "DependsOn": "DEPENDS ON", "Ports": "PORTS", "Disabled": "DISABLED",
 		}, rows)
 	}
 	w := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
@@ -362,40 +364,51 @@ func serviceInfo(cfg *config.Config, name string, svc config.Service, live *app.
 	actions := make([]string, 0, len(svc.ActionOrder))
 	actions = append(actions, svc.ActionOrder...)
 
+	var docker *config.DockerState
 	state, pid, detected := "-", 0, []int(nil)
 	if live != nil {
 		state = live.State.Status.String()
 		pid = live.State.PID
 		detected = live.DetectedPorts
+		docker = live.State.Docker
 	}
 
 	if options.Output == kranzcli.OutputJSON {
 		return kranzcli.WriteJSON(stdout, struct {
-			Name          string   `json:"name"`
-			Description   string   `json:"description"`
-			Command       string   `json:"command"`
-			Dir           string   `json:"dir"`
-			Shell         string   `json:"shell"`
-			Supervision   string   `json:"supervision"`
-			Tags          []string `json:"tags"`
-			DependsOn     []string `json:"depends_on"`
-			Dependents    []string `json:"dependents"`
-			Ports         []int    `json:"ports"`
-			DetectedPorts []int    `json:"detected_ports"`
-			Actions       []string `json:"actions"`
-			Disabled      bool     `json:"disabled"`
-			Healthcheck   bool     `json:"healthcheck"`
-			State         string   `json:"state"`
-			PID           int      `json:"pid"`
-		}{name, svc.Description, svc.Command, svc.Dir, svc.Shell, string(svc.Supervision),
+			Name          string              `json:"name"`
+			Description   string              `json:"description"`
+			Target        app.ServiceTarget   `json:"target"`
+			Command       string              `json:"command"`
+			Dir           string              `json:"dir"`
+			Shell         string              `json:"shell"`
+			Supervision   string              `json:"supervision"`
+			Tags          []string            `json:"tags"`
+			DependsOn     []string            `json:"depends_on"`
+			Dependents    []string            `json:"dependents"`
+			Ports         []int               `json:"ports"`
+			DetectedPorts []int               `json:"detected_ports"`
+			Actions       []string            `json:"actions"`
+			Disabled      bool                `json:"disabled"`
+			Healthcheck   bool                `json:"healthcheck"`
+			State         string              `json:"state"`
+			PID           int                 `json:"pid"`
+			Docker        *config.DockerState `json:"docker,omitempty"`
+		}{name, svc.Description, app.DescribeServiceTarget(svc), svc.Command, svc.Dir, svc.Shell, string(svc.Supervision),
 			emptyIfNil(svc.Tags), emptyIfNil(svc.DependsOn), emptyIfNil(dependents),
 			emptyIntsIfNil(svc.Ports), emptyIntsIfNil(detected), emptyIfNil(actions),
-			svc.Disabled, svc.HealthCheck != nil, state, pid})
+			svc.Disabled, svc.HealthCheck != nil, state, pid, docker})
 	}
 
 	_, _ = fmt.Fprintf(stdout, "Service:     %s\n", name)
 	if svc.Description != "" {
 		_, _ = fmt.Fprintf(stdout, "Description: %s\n", svc.Description)
+	}
+	if target := app.DescribeServiceTarget(svc); target.Kind != "local" {
+		line := target.Label
+		if target.Subtitle != "" {
+			line += " (" + target.Subtitle + ")"
+		}
+		_, _ = fmt.Fprintf(stdout, "Target:      %s\n", line)
 	}
 	_, _ = fmt.Fprintf(stdout, "Command:     %s\n", orDash(svc.Command))
 	_, _ = fmt.Fprintf(stdout, "Directory:   %s\n", orDash(svc.Dir))
@@ -410,11 +423,11 @@ func serviceInfo(cfg *config.Config, name string, svc config.Service, live *app.
 	// half is what this service is actually doing right now.
 	if live != nil {
 		_, _ = fmt.Fprintf(stdout, "\nRight now:\n")
-		_, _ = fmt.Fprintf(stdout, "  State:     %s\n", state)
+		_, _ = fmt.Fprintf(stdout, "  State:     %s\n", serviceStateLabel(live))
 		_, _ = fmt.Fprintf(stdout, "  PID:       %s\n", pidLabel(pid))
 		_, _ = fmt.Fprintf(stdout, "  Health:    %s\n", healthLabel(live))
 		_, _ = fmt.Fprintf(stdout, "  Uptime:    %s\n", serviceUptime(live))
-		_, _ = fmt.Fprintf(stdout, "  Ports:     %s\n", joinPortsOrDash(detected))
+		_, _ = fmt.Fprintf(stdout, "  Ports:     %s\n", servicePortsLabel(live))
 		if live.State.ExitError != "" {
 			_, _ = fmt.Fprintf(stdout, "  Last exit: %s\n", live.State.ExitError)
 		}
@@ -633,61 +646,67 @@ func runPorts(options kranzcli.GlobalOptions, args []string, stdout io.Writer) e
 	// and it exists only in the running runtime. Reading the configuration
 	// alone would answer a question nobody asked: what the file says, rather
 	// than what is listening.
-	detected := detectedPorts(options)
+	snapshots := runtimeSnapshots(options)
 
 	type entry struct {
-		Service string `json:"service"`
-		Port    int    `json:"port"`
-		Origin  string `json:"origin"`
-		State   string `json:"state"`
-		PID     int    `json:"pid"`
-		Process string `json:"process"`
+		Service string             `json:"service"`
+		Port    int                `json:"port"`
+		Origin  string             `json:"origin"`
+		State   string             `json:"state"`
+		PID     int                `json:"pid"`
+		Process string             `json:"process"`
+		Docker  *config.DockerPort `json:"docker,omitempty"`
 	}
-	type wanted struct {
-		service string
-		port    int
-		origin  string
-	}
-
-	var requested []wanted
-	seen := make(map[string]bool)
+	entries := make([]entry, 0)
+	var numbers []int
 	for _, name := range selected {
-		for _, number := range cfg.Services[name].Ports {
-			key := fmt.Sprintf("%s/%d", name, number)
-			seen[key] = true
-			requested = append(requested, wanted{name, number, "declared"})
-		}
-		for _, number := range detected[name] {
-			key := fmt.Sprintf("%s/%d", name, number)
-			if seen[key] {
-				continue
+		seen := make(map[int]bool)
+		live := snapshots[name]
+		if live != nil && live.State.Docker != nil {
+			for _, p := range live.State.Docker.Ports {
+				number, state := p.HostPort, "published"
+				if number == 0 {
+					number, state = p.ContainerPort, "exposed"
+				} else {
+					seen[number] = true
+				}
+				entries = append(entries, entry{Service: name, Port: number, Origin: "docker", State: state, Docker: &p})
 			}
-			seen[key] = true
-			requested = append(requested, wanted{name, number, "detected"})
+			continue
+		}
+		add := func(number int, origin string) {
+			if seen[number] {
+				return
+			}
+			seen[number] = true
+			entries = append(entries, entry{Service: name, Port: number, Origin: origin, State: "free"})
+			numbers = append(numbers, number)
+		}
+		for _, number := range cfg.Services[name].Ports {
+			add(number, "declared")
+		}
+		if live != nil {
+			for _, number := range live.DetectedPorts {
+				add(number, "detected")
+			}
 		}
 	}
-
-	numbers := make([]int, 0, len(requested))
-	for _, item := range requested {
-		numbers = append(numbers, item.port)
-	}
-	listeners := map[int]*config.PortInfo{}
 	if len(numbers) > 0 {
-		listeners, err = port.NewChecker().CheckPorts(numbers)
+		listeners, err := port.NewChecker().CheckPorts(numbers)
 		if err != nil {
 			return err
 		}
-	}
-
-	entries := make([]entry, 0, len(requested))
-	for _, item := range requested {
-		row := entry{Service: item.service, Port: item.port, Origin: item.origin, State: "free"}
-		if info := listeners[item.port]; info != nil {
-			row.State = "listening"
-			row.PID = info.PID
-			row.Process = info.Process
+		for i := range entries {
+			row := &entries[i]
+			if row.Docker != nil {
+				continue
+			}
+			if info := listeners[row.Port]; info != nil {
+				row.State = "listening"
+				row.PID = info.PID
+				row.Process = info.Process
+			}
 		}
-		entries = append(entries, row)
 	}
 
 	if options.Output == kranzcli.OutputJSON {
@@ -696,8 +715,12 @@ func runPorts(options kranzcli.GlobalOptions, args []string, stdout io.Writer) e
 	if formatter != nil {
 		rows := make([]map[string]any, 0, len(entries))
 		for _, item := range entries {
+			var portVal any = item.Port
+			if item.Docker != nil {
+				portVal = item.Docker.String()
+			}
 			rows = append(rows, map[string]any{
-				"Service": item.Service, "Port": item.Port, "Origin": item.Origin,
+				"Service": item.Service, "Port": portVal, "Origin": item.Origin,
 				"State": item.State, "PID": pidLabel(item.PID), "Process": item.Process,
 			})
 		}
@@ -709,7 +732,7 @@ func runPorts(options kranzcli.GlobalOptions, args []string, stdout io.Writer) e
 	if len(entries) == 0 {
 		_, _ = fmt.Fprintln(stdout, "No ports to report.")
 		_, _ = fmt.Fprintln(stdout, "No selected service declares a port, and no running runtime has detected one.")
-		if detected == nil {
+		if snapshots == nil {
 			_, _ = fmt.Fprintln(stdout, "Start the project with `kranz up -d` to see ports detected at runtime.")
 		}
 		return nil
@@ -721,17 +744,16 @@ func runPorts(options kranzcli.GlobalOptions, args []string, stdout io.Writer) e
 		if item.PID != 0 {
 			pid = strconv.Itoa(item.PID)
 		}
-		_, _ = fmt.Fprintf(w, "%s\t%d\t%s\t%s\t%s\t%s\n", item.Service, item.Port, item.Origin, item.State, pid, orDash(item.Process))
+		value := strconv.Itoa(item.Port)
+		if item.Docker != nil {
+			value = item.Docker.String()
+		}
+		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", item.Service, value, item.Origin, item.State, pid, orDash(item.Process))
 	}
 	return w.Flush()
 }
 
-// detectedPorts is a variable so a test can exercise the merge of declared and
-// detected ports without standing up a runtime that opens real sockets.
-var detectedPorts = detectedPortsByService
-
-// runtimeSnapshots is a variable for the same reason: a test needs to describe
-// a service both with and without a runtime behind it.
+// Tests can supply snapshots without opening a runtime.
 var runtimeSnapshots = liveServiceSnapshots
 
 // liveServiceSnapshots returns what the running runtime knows about each
@@ -754,31 +776,6 @@ func liveServiceSnapshots(options kranzcli.GlobalOptions) map[string]*app.Servic
 		snapshots[snapshot.Name] = snapshot
 	}
 	return snapshots
-}
-
-// detectedPortsByService asks the running runtime which ports its services
-// actually opened. A project that is not running is the ordinary case here, not
-// a failure, so every way of not reaching a runtime returns nil rather than an
-// error: `kranz ports` must still answer from the configuration alone.
-func detectedPortsByService(options kranzcli.GlobalOptions) map[string][]int {
-	record, err := resolveSession(options)
-	if err != nil {
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	client, err := kranzruntime.DialContext(ctx, record.Socket, version)
-	if err != nil {
-		return nil
-	}
-	defer func() { _ = client.Close() }()
-	ports := make(map[string][]int)
-	for _, snapshot := range client.Services() {
-		if len(snapshot.DetectedPorts) > 0 {
-			ports[snapshot.Name] = snapshot.DetectedPorts
-		}
-	}
-	return ports
 }
 
 func runPortInspect(options kranzcli.GlobalOptions, args []string, stdout io.Writer) error {

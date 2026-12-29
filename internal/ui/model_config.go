@@ -53,6 +53,7 @@ func (m *Model) reloadConfig(force bool) tea.Cmd {
 		m.reloadRequested = true
 		return nil
 	}
+	m.configReloading = force
 	before := m.configGeneration
 	application, sessionGen := m.app, m.sessionGeneration
 	release := retainRuntimeApplication(application)
@@ -125,6 +126,7 @@ func reloadServiceActive(svc *app.ServiceSnapshot) bool {
 }
 
 func (m *Model) handleConfigReloadPreview(msg configReloadPreviewMsg) (tea.Model, tea.Cmd) {
+	m.configReloading = false
 	m.pendingReloadRemoved = append([]string(nil), msg.removed...)
 	m.pendingReloadFingerprint = msg.fingerprint
 	m.mode = ModeConfirmConfigReload
@@ -149,6 +151,7 @@ func (m *Model) completeConfigReload(stopRemoved bool) tea.Cmd {
 	if !m.configReloadBusy.CompareAndSwap(false, true) {
 		return nil
 	}
+	m.configReloading = true
 	names := append([]string(nil), m.pendingReloadRemoved...)
 	fingerprint := m.pendingReloadFingerprint
 	m.pendingReloadRemoved = nil
@@ -195,8 +198,17 @@ func (m *Model) completeConfigReload(stopRemoved bool) tea.Cmd {
 }
 
 func (m *Model) handleConfigReload(msg configReloadMsg) (tea.Model, tea.Cmd) {
+	if !msg.external {
+		m.configReloading = false
+	}
 	if msg.err != nil {
 		m.addNotification("config", "Reload failed: "+msg.err.Error(), config.LogError)
+		// The pending-change hint hides toasts. Show the full error unless
+		// the user has moved to a different view while the reload ran.
+		if m.mode == ModeNormal && !m.exiting && m.shutdownProgress == nil {
+			m.infoModalOffset = 0
+			m.mode = ModeNotifications
+		}
 		return m, nil
 	}
 	m.configChanged = false
@@ -221,6 +233,9 @@ func (m *Model) handleConfigReload(msg configReloadMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	m.refreshServices()
+	if m.focusedComposeStack != "" && len(m.composeStackServices(m.focusedComposeStack)) == 0 {
+		m.focusedComposeStack = ""
+	}
 	for index, svc := range m.services {
 		if svc.Name == focusedName {
 			m.focused = index

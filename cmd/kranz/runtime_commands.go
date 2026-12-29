@@ -655,7 +655,7 @@ func refreshStatus(options kranzcli.GlobalOptions, query watchQuery, stdout io.W
 	filtered := services[:0]
 	for _, service := range services {
 		if matchesWatchFilters(query.filters, map[string][]string{
-			"name": {service.Name}, "state": {service.State.Status.String()}, "health": {healthLabel(service)},
+			"name": {service.Name}, "state": {serviceStateLabel(service)}, "health": {healthLabel(service)},
 		}) {
 			filtered = append(filtered, service)
 		}
@@ -664,12 +664,13 @@ func refreshStatus(options kranzcli.GlobalOptions, query watchQuery, stdout io.W
 }
 
 type statusService struct {
-	Name          string `json:"name"`
-	State         string `json:"state"`
-	PID           int    `json:"pid"`
-	Ready         *bool  `json:"ready"`
-	Alive         *bool  `json:"alive"`
-	DetectedPorts []int  `json:"detected_ports"`
+	Docker        *config.DockerState `json:"docker,omitempty"`
+	Name          string              `json:"name"`
+	State         string              `json:"state"`
+	PID           int                 `json:"pid"`
+	Ready         *bool               `json:"ready"`
+	Alive         *bool               `json:"alive"`
+	DetectedPorts []int               `json:"detected_ports"`
 }
 
 func writeStatus(output kranzcli.OutputFormat, formatter *rowTemplate, record kranzruntime.SessionRecord, services []*app.ServiceSnapshot, stdout io.Writer) error {
@@ -685,7 +686,7 @@ func writeStatus(output kranzcli.OutputFormat, formatter *rowTemplate, record kr
 				aliveValue := service.Health.Alive
 				alive = &aliveValue
 			}
-			safe = append(safe, statusService{Name: service.Name, State: service.State.Status.String(), PID: service.State.PID, Ready: ready, Alive: alive, DetectedPorts: emptyIntsIfNil(service.DetectedPorts)})
+			safe = append(safe, statusService{Docker: service.State.Docker, Name: service.Name, State: service.State.Status.String(), PID: service.State.PID, Ready: ready, Alive: alive, DetectedPorts: emptyIntsIfNil(service.DetectedPorts)})
 		}
 		return kranzcli.WriteJSON(stdout, struct {
 			Session  kranzruntime.SessionMetadata `json:"session"`
@@ -696,9 +697,9 @@ func writeStatus(output kranzcli.OutputFormat, formatter *rowTemplate, record kr
 		rows := make([]map[string]any, 0, len(services))
 		for _, service := range services {
 			rows = append(rows, map[string]any{
-				"Name": service.Name, "State": service.State.Status.String(), "Health": healthLabel(service),
+				"Name": service.Name, "State": serviceStateLabel(service), "Health": healthLabel(service),
 				"Uptime": serviceUptime(service), "PID": pidLabel(service.State.PID),
-				"Ports": joinPortsOrDash(service.DetectedPorts), "Error": service.State.ExitError,
+				"Ports": servicePortsLabel(service), "Error": service.State.ExitError,
 			})
 		}
 		return formatter.write(stdout, map[string]any{
@@ -711,11 +712,11 @@ func writeStatus(output kranzcli.OutputFormat, formatter *rowTemplate, record kr
 	for _, service := range services {
 		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n",
 			service.Name,
-			service.State.Status.String(),
+			serviceStateLabel(service),
 			healthLabel(service),
 			serviceUptime(service),
 			pidLabel(service.State.PID),
-			joinPortsOrDash(service.DetectedPorts),
+			servicePortsLabel(service),
 		)
 	}
 	if err := w.Flush(); err != nil {
@@ -731,11 +732,37 @@ func writeStatus(output kranzcli.OutputFormat, formatter *rowTemplate, record kr
 	return nil
 }
 
+func serviceStateLabel(service *app.ServiceSnapshot) string {
+	if d := service.State.Docker; d != nil && d.Status == "restarting" {
+		return d.Status
+	}
+	return service.State.Status.String()
+}
+
+func servicePortsLabel(service *app.ServiceSnapshot) string {
+	if d := service.State.Docker; d != nil && len(d.Ports) > 0 {
+		parts := make([]string, len(d.Ports))
+		for i, p := range d.Ports {
+			parts[i] = p.String()
+		}
+		return strings.Join(parts, ", ")
+	}
+	return joinPortsOrDash(service.DetectedPorts)
+}
+
 // healthLabel reports configured probe state in words. Internally, missing
 // probes count as successful so they do not gate startup; presenting that
 // assumption as an observed "ready" result would give users a false green.
 func healthLabel(service *app.ServiceSnapshot) string {
 	hasReadiness, hasLiveness := hasReadinessProbe(service), hasLivenessProbe(service)
+	if d := service.State.Docker; d != nil {
+		if d.Status == "restarting" {
+			return "-"
+		}
+		if d.Health != "" && (d.Health != "healthy" || (!hasReadiness && !hasLiveness)) {
+			return d.Health
+		}
+	}
 	if !hasReadiness && !hasLiveness {
 		return "-"
 	}
@@ -772,7 +799,7 @@ func pidLabel(pid int) string {
 }
 
 func serviceUptime(service *app.ServiceSnapshot) string {
-	if service.State.Status != config.StatusRunning || service.State.StartedAt.IsZero() {
+	if (service.State.Status != config.StatusRunning && service.State.Status != config.StatusUnhealthy) || service.State.StartedAt.IsZero() {
 		return "-"
 	}
 	return shortAge(service.State.StartedAt)

@@ -50,9 +50,9 @@ func dependencyBodyText(model *Model) string {
 func TestDependencyModalGraphDirectionsAndScrolling(t *testing.T) {
 	model := dependencyModalFixture(t)
 	model.width = 82
-	pressKey(model, 'g')
+	pressKey(model, 'G')
 	if model.mode != ModeDependencies || model.dependencyModal.plan || strings.Join(model.dependencyModal.roots, ",") != "gateway" {
-		t.Fatal("g did not open the graph for the focused service")
+		t.Fatal("Shift+G did not open the graph for the focused service")
 	}
 	model.dependencyModal.graph.Edges = append(model.dependencyModal.graph.Edges, app.GraphEdge{
 		From: "archive", To: "gateway", Type: app.GraphEdgePrerequisite,
@@ -122,11 +122,11 @@ func TestDependencyModalGraphShowsSharedNeighborsAndEdgesBetweenRoots(t *testing
 	model := dependencyModalFixture(t)
 	model.width = 92
 	model.selected["cache"], model.selected["gateway"], model.selected["index"] = true, true, true
-	pressKey(model, 'g')
+	pressKey(model, 'G')
 	if !model.dependencyModal.plan {
 		t.Fatal("multiple checked services should open the plan")
 	}
-	_, _ = model.handleKeyMsg(tea.KeyMsg{Type: tea.KeyTab})
+	_, _ = model.handleKeyMsg(keyMessage("1"))
 	body := dependencyBodyText(model)
 	for _, want := range []string{
 		"◆─ [1] ○ cache", "◆─ [2] ○ gateway", "◆─ [3] ○ index",
@@ -146,7 +146,7 @@ func TestDependencyModalGraphShowsSharedNeighborsAndEdgesBetweenRoots(t *testing
 func TestDependencyModalPreviewsSelectionWithoutRunningIt(t *testing.T) {
 	model := dependencyModalFixture(t)
 	model.selected["gateway"], model.selected["worker"] = true, true
-	pressKey(model, 'g')
+	pressKey(model, 'G')
 	if !model.dependencyModal.plan {
 		t.Fatal("multiple checked services should open the plan")
 	}
@@ -164,9 +164,9 @@ func TestDependencyModalPreviewsSelectionWithoutRunningIt(t *testing.T) {
 	if !strings.Contains(content, "Operation Plan — Start") || !strings.Contains(content, "[f] Selected only ○") {
 		t.Fatalf("start or default dependency setting was missing:\n%s", content)
 	}
-	_, _ = model.handleKeyMsg(tea.KeyMsg{Type: tea.KeyTab})
+	_, _ = model.handleKeyMsg(keyMessage("1"))
 	if model.dependencyModal.plan || strings.Join(model.dependencyModal.roots, ",") != "gateway,worker" {
-		t.Fatal("Tab did not open the selected services' graph")
+		t.Fatal("[1] did not open the selected services' graph")
 	}
 	_, _ = model.handleKeyMsg(tea.KeyMsg{Type: tea.KeyTab})
 	pressKey(model, 'f')
@@ -207,13 +207,13 @@ func TestDependencyModalPreviewsSelectionWithoutRunningIt(t *testing.T) {
 	}
 	model.focusedActionGroup = "automation"
 	clear(model.selected)
-	pressKey(model, 'g')
+	pressKey(model, 'G')
 	if model.dependencyModal.plan || len(model.dependencyModal.roots) != 0 {
 		t.Fatal("an action group took the previous service's graph or plan")
 	}
 	pressEsc(model)
 	model.selected["gateway"] = true
-	pressKey(model, 'g')
+	pressKey(model, 'G')
 	if !model.dependencyModal.plan {
 		t.Fatal("an explicit selection should open the plan from a non-service row")
 	}
@@ -222,7 +222,7 @@ func TestDependencyModalPreviewsSelectionWithoutRunningIt(t *testing.T) {
 func TestDependencyModalSelectedOnlyListsPrerequisiteFirst(t *testing.T) {
 	model := dependencyModalFixture(t)
 	model.selected["cache"], model.selected["storage"] = true, true
-	pressKey(model, 'g')
+	pressKey(model, 'G')
 	pressKey(model, 'f')
 	body := dependencyBodyText(model)
 	if !strings.Contains(body, "1. ○ storage\n    2. ○ cache\n       ╰─ needs storage") {
@@ -314,7 +314,7 @@ func TestDependencyWaveColorsFollowTerminalProfile(t *testing.T) {
 
 func TestDependencyModalKeepsOperationAndViewIndependent(t *testing.T) {
 	model := dependencyModalFixture(t)
-	pressKey(model, 'g')
+	pressKey(model, 'G')
 	model.handleDependencyKeys(tea.KeyMsg{Type: tea.KeyEnd})
 	graphOffset := model.dependencyModal.graphOffset
 
@@ -331,7 +331,7 @@ func TestDependencyModalKeepsOperationAndViewIndependent(t *testing.T) {
 		t.Fatal("the graph accepted Restart with no running targets")
 	}
 
-	clickRenderedText(t, model, "[Tab] Steps")
+	clickRenderedText(t, model, "[2] Steps")
 	if !model.dependencyModal.plan || model.dependencyModal.operation != "restart" {
 		t.Fatal("opening Steps changed the chosen operation")
 	}
@@ -341,11 +341,11 @@ func TestDependencyModalKeepsOperationAndViewIndependent(t *testing.T) {
 	}
 	model.handleDependencyKeys(tea.KeyMsg{Type: tea.KeyEnd})
 	planOffset := model.dependencyModal.planOffset
-	clickRenderedText(t, model, "[Tab] Graph")
+	clickRenderedText(t, model, "[1] Graph")
 	if model.dependencyModal.operation != "start" || model.dependencyModal.graphOffset != graphOffset {
 		t.Fatal("returning to Graph changed the operation or its scroll position")
 	}
-	clickRenderedText(t, model, "[Tab] Steps")
+	clickRenderedText(t, model, "[2] Steps")
 	if model.dependencyModal.planOffset != planOffset {
 		t.Fatal("returning to Steps lost its scroll position")
 	}
@@ -360,7 +360,7 @@ func TestDependencyOperationHighlightPreservesControlPositions(t *testing.T) {
 	profile := lipgloss.ColorProfile()
 	lipgloss.SetColorProfile(termenv.TrueColor)
 	t.Cleanup(func() { lipgloss.SetColorProfile(profile) })
-	pressKey(model, 'g')
+	pressKey(model, 'G')
 	model.width = 41
 	plainRows := ansi.Strip(strings.Join(model.dependencyControlsLayout().operations, "\n"))
 

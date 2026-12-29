@@ -7,7 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	kranzcli "github.com/kranz-org/kranz/internal/cli"
+	"github.com/kranz-org/kranz/internal/app"
+	"github.com/kranz-org/kranz/internal/config"
 )
 
 const portsProject = `project: Ports
@@ -32,9 +33,16 @@ func portsDirectory(t *testing.T) string {
 
 func withDetectedPorts(t *testing.T, ports map[string][]int) {
 	t.Helper()
-	previous := detectedPorts
-	detectedPorts = func(kranzcli.GlobalOptions) map[string][]int { return ports }
-	t.Cleanup(func() { detectedPorts = previous })
+	if ports == nil {
+		withRuntimeSnapshots(t, nil)
+		return
+	}
+	snapshots := make(map[string]*app.ServiceSnapshot)
+	for name, numbers := range ports {
+		snapshots[name] = &app.ServiceSnapshot{Name: name, DetectedPorts: numbers}
+	}
+	withRuntimeSnapshots(t, snapshots)
+
 }
 
 // The port a service picked at runtime is the one the user needs, and it exists
@@ -135,5 +143,27 @@ func TestPortsJSONCarriesOrigin(t *testing.T) {
 	}
 	if origins[65401] != "declared" || origins[65403] != "detected" {
 		t.Errorf("origins = %v", origins)
+	}
+}
+
+func TestDockerPortsReportTargetBindings(t *testing.T) {
+	d := &config.DockerState{Status: "running", Health: "starting", Ports: []config.DockerPort{
+		{ContainerPort: 80, HostPort: 8080, Protocol: "tcp"}, {ContainerPort: 53, Protocol: "udp"},
+	}}
+	svc := &app.ServiceSnapshot{Name: "web", State: config.ServiceState{Status: config.StatusRunning, Docker: d}, DetectedPorts: []int{8080}}
+	withRuntimeSnapshots(t, map[string]*app.ServiceSnapshot{"web": svc})
+	dir := portsDirectory(t)
+	output := runInspection(t, dir, "ports", "web")
+	if strings.Contains(output, "free") || strings.Contains(output, "listening") || strings.Count(output, "8080") != 1 {
+		t.Fatalf("checked local ports: %s", output)
+	}
+	for _, want := range []string{"8080 → 80/tcp", "53/udp", "published", "exposed"} {
+		if !strings.Contains(output, want) {
+			t.Errorf("missing %s: %s", want, output)
+		}
+	}
+	output = runInspection(t, dir, "services", "info", "web")
+	if !strings.Contains(output, "starting") || !strings.Contains(output, "8080 → 80/tcp") {
+		t.Fatalf("info missing details: %s", output)
 	}
 }

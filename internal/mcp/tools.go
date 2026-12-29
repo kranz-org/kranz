@@ -26,7 +26,7 @@ const waitTransportGrace = 5 * time.Second
 // exactly, so a tool cannot appear without being listed here, and a listed
 // name cannot resolve to nothing.
 var toolNames = []string{
-	"runtimes", "up", "down", "status", "resource_usage", "runs", "run_delete", "changes", "plan", "graph", "ports", "port_inspect", "logs", "wait", "health",
+	"runtimes", "up", "down", "status", "resource_usage", "runs", "run_delete", "changes", "plan", "graph", "topology", "ports", "port_inspect", "logs", "wait", "health",
 	"action_list", "action_info", "action_result",
 	"doctor", "start", "stop", "restart", "action_run", "action_cancel", "logs_clear", "reload",
 }
@@ -75,6 +75,7 @@ func (s *Server) installTools() {
 		}), scoped: (*scope).changesTool},
 		{Name: "plan", Description: "Resolve a versioned start, stop, restart, or action plan without executing it. A parameterized action takes the same typed params object action_run takes, and the plan carries the exact command it would run.", InputSchema: objectSchema(map[string]any{"operation": map[string]any{"type": "string", "enum": []string{"start", "stop", "restart", "action"}}, "selectors": selectorsProperty, "include_dependencies": map[string]any{"type": "boolean"}, "action": map[string]any{"type": "string"}, "params": map[string]any{"type": "object", "description": "Typed parameter values for a parameterized action."}}, "operation"), scoped: (*scope).planTool},
 		{Name: "graph", Description: "Return the declared dependency, prerequisite, and ownership graph with live service state folded in.", InputSchema: objectSchema(map[string]any{}), scoped: (*scope).graphTool},
+		{Name: "topology", Description: "Return services grouped by execution environment (local, Docker, Podman, WSL, SSH, SSH tunnels) with Compose stacks, ports, live state, and cross-environment links.", InputSchema: objectSchema(map[string]any{}), scoped: (*scope).topologyTool},
 		{Name: "ports", Description: "Inspect declared and detected service ports without changing their owners.", InputSchema: objectSchema(map[string]any{"selectors": selectorsProperty}), scoped: (*scope).portsTool},
 		{Name: "port_inspect", Description: "Identify the current listener on explicit port numbers, including processes Kranz does not manage.", InputSchema: objectSchema(map[string]any{"ports": map[string]any{"type": "array", "minItems": 1, "items": map[string]any{"type": "integer", "minimum": 1, "maximum": 65535}}}, "ports"), scoped: (*scope).portInspectTool},
 		{Name: "logs", Description: "Query bounded normalized service and action logs.", InputSchema: objectSchema(map[string]any{"selectors": selectorsProperty, "tail": map[string]any{"type": "integer", "minimum": 0, "maximum": maxLogEvents}, "since": map[string]any{"type": "string", "description": "RFC3339 timestamp or duration such as 5m."}, "run": map[string]any{"type": "integer"}, "runs": map[string]any{"type": "integer", "minimum": 0}, "sources": map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": []string{"stdout", "stderr", "kranz"}}}, "with_actions": map[string]any{"type": "boolean"}, "cursor": map[string]any{"type": "string"}}), scoped: (*scope).logsTool},
@@ -350,6 +351,10 @@ func (s *scope) portsTool(_ context.Context, raw json.RawMessage) ResultEnvelope
 	}
 	ports, seen := []int{}, map[int]bool{}
 	for _, service := range services {
+		// Docker bindings belong to the target daemon, which may be remote.
+		if service.State.Docker != nil {
+			continue
+		}
 		for _, port := range append(append([]int(nil), service.Config.Ports...), service.DetectedPorts...) {
 			if !seen[port] {
 				seen[port], ports = true, append(ports, port)
@@ -659,6 +664,14 @@ func (s *scope) graphTool(_ context.Context, raw json.RawMessage) ResultEnvelope
 	return s.envelope(s.api.Graph())
 }
 
+func (s *scope) topologyTool(_ context.Context, raw json.RawMessage) ResultEnvelope {
+	var args struct{}
+	if err := decodeArgs(raw, &args); err != nil {
+		return s.argError(err)
+	}
+	return s.envelope(app.BuildTopologyFromSnapshots(s.api.Services()))
+}
+
 func (s *scope) portInspectTool(_ context.Context, raw json.RawMessage) ResultEnvelope {
 	var args struct {
 		Ports []int `json:"ports"`
@@ -707,6 +720,9 @@ func (s *scope) healthTool(_ context.Context, raw json.RawMessage) ResultEnvelop
 	entries := make([]map[string]any, 0, len(services))
 	for _, service := range services {
 		entry := map[string]any{"service": service.Name, "state": service.State.Status, "health": service.Health}
+		if d := service.State.Docker; d != nil {
+			entry["docker"] = d
+		}
 		if service.Config.HealthCheck == nil {
 			entry["configured"] = false
 		} else {

@@ -107,7 +107,8 @@ func helpSections() []helpSection {
 				{"n", "Open notifications unless navigating highlighted log matches"},
 			}},
 			{title: "Project and tools", entries: []helpEntry{
-				{"g", "Open Graph or Steps to review and run a lifecycle operation"},
+				{"g", "Show project topology by environment and Compose stack"},
+				{"Shift+G", "Open Graph or Steps for the selected or focused services"},
 				{"p", "Switch to another local Kranz runtime"},
 				{"m", "Show which config files built the metaconfig"},
 				{"Ctrl+T", "Open the theme and appearance picker"},
@@ -120,7 +121,7 @@ func helpSections() []helpSection {
 				{"↑/k ↓/j", "Navigate or scroll the focused panel"},
 				{"←/→", "Cycle Services/Tags, or change the focused parameter's value"},
 				{"t", "Toggle Services/Tags from any panel"},
-				{"Enter", "Expand/collapse services, actions, action groups, or tags in the list"},
+				{"Enter", "Expand/collapse Compose groups, services, actions, action groups, or tags"},
 			}},
 		}},
 		{title: "Services & actions", summary: "Start, stop, restart and select", groups: []helpGroup{
@@ -128,6 +129,7 @@ func helpSections() []helpSection {
 				{"s", "Start/stop service targets or run/stop the focused action"},
 				{"Shift+S", "Start or stop only the selected targets, or the focused target if none are selected"},
 				{"r", "Start the focused service with its dependencies, or restart it with its active dependents"},
+				{"r", "On a Compose group header, review the stack restart plan"},
 				{"Shift+R", "Start or restart only the selected targets, or the focused target if none are selected"},
 				{"Ctrl+R", "Confirm restart of all active services"},
 				{"Ctrl+A", "Confirm stop of all services"},
@@ -164,7 +166,8 @@ func helpSections() []helpSection {
 		}},
 		{title: "Dependency viewer", summary: "Graph and operation steps", groups: []helpGroup{
 			{title: "Graph and Steps", entries: []helpEntry{
-				{"Tab", "Switch between Graph and Steps for the selected operation"},
+				{"1 / 2", "Show Graph or Steps for the selected operation"},
+				{"Tab / Shift+Tab", "Switch between Graph and Steps"},
 				{"d / u", "Show or hide dependencies or dependents in the graph"},
 				{"↑/k ↓/j", "Scroll the current view"},
 				{"PgUp/PgDown", "Scroll by a page. Home and End jump to the first and last row."},
@@ -183,7 +186,9 @@ func helpSections() []helpSection {
 				{"↑/k ↓/j", "Select a row or scroll process details"},
 				{"PgUp/PgDown", "Scroll by a page. Home and End jump to the start and end."},
 				{"l", "Go up from details or a supervisor's services. Press l in Supervisors to return to the previous service list."},
-				{"Tab", "Switch between Supervisors and All services"},
+				{"1 / 2", "Choose Services or Environments. At the top level choose Supervisors or All services."},
+				{"Tab / Shift+Tab", "Cycle tabs"},
+				{"[ / ]", "Select the previous or next environment. Press Enter to see its services."},
 				{"Esc", "Go back to the parent list, or close Resources from a list or directly opened details"},
 				{"Ctrl+P / q", "Close Resources"},
 			}},
@@ -194,6 +199,7 @@ func helpSections() []helpSection {
 			}},
 			{title: "Filter and sort", entries: []helpEntry{
 				{"f", "Toggle active-only filtering in a service list"},
+				{"e", "Include external services or return to local processes only"},
 				{"↑ / ↓", "Press Up from the first row to focus the sort header, and Down to return"},
 				{"← / →", "Choose a column while the sort header is focused"},
 				{"a / d", "Sort the focused column in ascending or descending order"},
@@ -518,30 +524,46 @@ func (m *Model) infoModalWidth() int {
 }
 
 func (m *Model) infoModalVisibleHeight() int {
+	if m.mode == ModeTopology {
+		// Topology keeps its title and footer on one line each.
+		available := m.height - modalVerticalChrome - 2
+		if m.topologyGaps() {
+			available -= 2
+		}
+		return max(1, available)
+	}
 	// Reserve title, two separators, and up to two wrapped shortcut rows.
 	return min(24, max(1, m.height-modalVerticalChrome-5))
 }
 
 func (m *Model) maxInfoModalOffset() int {
-	body := m.notificationBodyLines()
-	if m.mode == ModeHealthHistory {
+	var body []string
+	switch m.mode {
+	case ModeTopology:
+		body = m.topologyBodyLines()
+	case ModeHealthHistory:
 		body = m.healthHistoryBodyLines()
+	default:
+		body = m.notificationBodyLines()
 	}
 	return max(0, len(body)-m.infoModalVisibleHeight())
 }
 
+func (m *Model) infoModalBounds(total int) (offset, end int) {
+	visibleHeight := m.infoModalVisibleHeight()
+	offset = max(0, min(m.infoModalOffset, total-visibleHeight))
+	return offset, min(total, offset+visibleHeight)
+}
+
 func (m *Model) infoModalContent(title string, body []string) string {
 	width := m.infoModalWidth()
-	visibleHeight := m.infoModalVisibleHeight()
-	maxOffset := max(0, len(body)-visibleHeight)
-	offset := min(maxOffset, max(0, m.infoModalOffset))
-	end := min(len(body), offset+visibleHeight)
+	offset, end := m.infoModalBounds(len(body))
 	lines := modalTextRows(renderConfirmTitle(title), width)
 	lines = append(lines, "")
 	lines = append(lines, body[offset:end]...)
 	lines = append(lines, "")
 	groups := []string{}
-	if maxOffset > 0 {
+	if offset > 0 || end < len(body) {
 		groups = append(groups, "[↑/↓ · j/k] Scroll")
 	}
 	groups = append(groups, "[Esc] Close")
@@ -638,8 +660,19 @@ func (m *Model) renderPortConflictView() string {
 	lines = append(lines, renderConfirmTitle("⚠ Port conflict: "+m.conflictService))
 	lines = append(lines, "")
 
+	var forwardByPort map[int]string
+	if svc, ok := m.app.Service(m.conflictService); ok && svc.Config.ForwardRuntime != nil {
+		forwardByPort = make(map[int]string, len(svc.Config.ForwardRuntime.Forwards))
+		for _, f := range svc.Config.ForwardRuntime.Forwards {
+			forwardByPort[f.LocalPort] = f.Display()
+		}
+	}
 	for port, info := range m.conflictPorts {
-		lines = append(lines, fmt.Sprintf("Port %d is occupied:", port))
+		if mapping, ok := forwardByPort[port]; ok {
+			lines = append(lines, fmt.Sprintf("Port %d (forward %s) is occupied:", port, mapping))
+		} else {
+			lines = append(lines, fmt.Sprintf("Port %d is occupied:", port))
+		}
 		if m.conflictExternal {
 			lines = append(lines, "  Owner: external process (not started by Kranz)")
 		} else if m.conflictOwner != "" {
@@ -1248,6 +1281,46 @@ func renderModalShortcuts(value string, textStyle lipgloss.Style) string {
 func flushModalContentWidth(terminalWidth, preferred int) int {
 	const flushChromeAndGutters = 10
 	return max(8, min(preferred, modalMaxWidth-6, terminalWidth-flushChromeAndGutters))
+}
+
+func modalTabs(first, second string) []mouseKeyBinding {
+	return []mouseKeyBinding{{"[1] " + first, "1"}, {"[2] " + second, "2"}}
+}
+
+func modalTabKey(key string, second bool) (bool, bool) {
+	switch key {
+	case "1", "2":
+		return key == "2", true
+	case "tab", "shift+tab":
+		return !second, true
+	}
+	return second, false
+}
+
+func renderModalTabs(tabs []mouseKeyBinding, second bool, width int) []string {
+	if len(tabs) == 0 {
+		return nil
+	}
+	rows := renderModalShortcutRows([]string{tabs[0].label, tabs[1].label}, width, lipgloss.NewStyle().Foreground(ColorDim))
+	active := 0
+	if second {
+		active = 1
+	}
+	highlightActiveBinding(rows, tabs[active].label)
+	return rows
+}
+
+func highlightActiveBinding(rows []string, active string) {
+	for i, row := range rows {
+		plain := ansi.Strip(row)
+		if at := strings.Index(plain, active); at >= 0 {
+			start := lipgloss.Width(plain[:at])
+			end := start + lipgloss.Width(active)
+			rows[i] = ansi.Cut(row, 0, start) + SelectionStyle.Render(active) +
+				ansi.Cut(row, end, lipgloss.Width(row))
+			break
+		}
+	}
 }
 
 // renderModalShortcutRows wraps controls only between complete key/action

@@ -363,8 +363,8 @@ func TestCapabilitySurfaceIsExactAllowList(t *testing.T) {
 			t.Fatalf("unsafe tool %q is reachable", forbidden)
 		}
 	}
-	if got := len(server.resourceOrder); got != 9 {
-		t.Fatalf("resources = %d, want 9", got)
+	if got := len(server.resourceOrder); got != 10 {
+		t.Fatalf("resources = %d, want 10", got)
 	}
 	for _, definition := range server.listTools() {
 		if definition.InputSchema["additionalProperties"] != false {
@@ -606,5 +606,23 @@ func TestResourceTemplatesListPublishesTheAddressedForm(t *testing.T) {
 	}
 	if !strings.Contains(stdout.String(), `"uriTemplate":"kranz://runtimes/{runtime}/config"`) || strings.Contains(stdout.String(), "-32601") {
 		t.Fatalf("stdout = %q", stdout.String())
+	}
+}
+
+func TestDockerObservationAvailableInMCP(t *testing.T) {
+	server, local := testServer(t)
+	d := &config.DockerState{Status: "running", Health: "starting", StartedAt: time.Date(2025, 1, 1, 10, 0, 0, 0, time.UTC), Ports: []config.DockerPort{{HostPort: 8080, ContainerPort: 80, Protocol: "tcp"}}}
+	local.SetServiceStateForTest("api", config.ServiceState{Status: config.StatusRunning, Docker: d})
+	for _, tool := range []string{"status", "ports", "health"} {
+		result := testTool(t, server, tool, `{"selectors":["api"]}`)
+		payload, err := json.Marshal(result.Data)
+		if err != nil || result.Error != nil {
+			t.Fatalf("%s failed: %v %v", tool, err, result.Error)
+		}
+		for _, want := range []string{`"docker":`, `"health":"starting"`, `"host_port":8080`, `"started_at":"2025-01-01T10:00:00Z"`} {
+			if !bytes.Contains(payload, []byte(want)) {
+				t.Errorf("%s missing %s", tool, want)
+			}
+		}
 	}
 }

@@ -23,10 +23,11 @@ const (
 // GraphNode is one addressable thing in the project. ID is the same address
 // every other surface uses: a service name, or OWNER/ACTION for an action.
 type GraphNode struct {
-	ID          string   `json:"id"`
-	Kind        string   `json:"kind"`
-	Description string   `json:"description,omitempty"`
-	Tags        []string `json:"tags,omitempty"`
+	ID          string         `json:"id"`
+	Kind        string         `json:"kind"`
+	Description string         `json:"description,omitempty"`
+	Tags        []string       `json:"tags,omitempty"`
+	Target      *ServiceTarget `json:"target,omitempty"`
 	// State is the live status of a service node, empty for nodes that have
 	// none. It is included so a reader does not have to join the graph against
 	// a separate status call to see where a chain is stuck.
@@ -56,7 +57,8 @@ func (l *Local) Graph() Graph {
 	graph := Graph{Nodes: []GraphNode{}, Edges: []GraphEdge{}}
 	for _, name := range cfg.ServiceNames() {
 		service := cfg.Services[name]
-		node := GraphNode{ID: name, Kind: GraphNodeService, Description: service.Description, Tags: service.Tags}
+		target := DescribeServiceTarget(service)
+		node := GraphNode{ID: name, Kind: GraphNodeService, Description: service.Description, Tags: service.Tags, Target: &target}
 		if snapshot, ok := l.Service(name); ok {
 			node.State = snapshot.State.Status
 		}
