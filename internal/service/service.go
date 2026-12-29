@@ -304,11 +304,11 @@ func (s *Service) SetStatus(status config.ServiceStatus) {
 		exit := s.State.ExitCode
 		transition.ExitCode = &exit
 	}
-	s.stateMu.Unlock()
 	s.catalog.Update(ServiceRunTarget(s.Name), transition.Run, status.String(), transition.PID, transition.Cause)
 	if (status == config.StatusStopped || status == config.StatusUnknown) && transition.ExitCode != nil {
 		s.catalog.Finish(ServiceRunTarget(s.Name), transition.Run, status.String(), time.Now(), *transition.ExitCode, transition.Cause)
 	}
+	s.stateMu.Unlock()
 	if previous != status {
 		s.journal.Record(transition)
 	}
