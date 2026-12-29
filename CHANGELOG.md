@@ -4,6 +4,8 @@ All notable changes to Kranz are documented here. The project follows [Semantic 
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-29
+
 ### Added
 
 - First-class `connections` and `compose` configuration for orchestrating
