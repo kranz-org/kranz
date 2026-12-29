@@ -6,7 +6,7 @@ productHero:
   titleContinuation: For you and your agent.
   summary: Your terminal and coding agent work with the same running development stack, whether services run locally, in containers, or over SSH. Both can read its logs, check readiness, and restart services.
   demoAlt: Kranz TUI beside an MCP client restarting the API and waiting for readiness.
-  release: '0.22.1'
+  release: '0.23.0'
 
 features:
   - title: Start services in order
