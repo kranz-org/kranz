@@ -1,14 +1,16 @@
 import { defineConfig } from 'vitepress'
 
+const base = process.env.DOCS_BASE ?? '/'
+
 export default defineConfig({
   title: 'Kranz',
   description: 'Run your dev stack across local processes, containers, WSL2, and SSH from the terminal, and let your coding agent join the same running services through MCP.',
-  base: '/kranz/',
+  base,
   cleanUrls: true,
   lastUpdated: true,
   head: [
     ['meta', { name: 'theme-color', content: '#0b0f15' }],
-    ['link', { rel: 'icon', href: '/kranz/favicon.svg', type: 'image/svg+xml' }]
+    ['link', { rel: 'icon', href: `${base}favicon.svg`, type: 'image/svg+xml' }]
   ],
   themeConfig: {
     // The header uses a compact variant whose hub is large enough to read at

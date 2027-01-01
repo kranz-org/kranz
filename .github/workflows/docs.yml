@@ -48,12 +48,15 @@ jobs:
       - name: Check documentation links
         run: npm run docs:check-links
 
-      - name: Build VitePress site
-        run: npm run docs:build
-
       - name: Configure GitHub Pages
+        id: pages
         if: github.event_name != 'pull_request'
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+
+      - name: Build VitePress site
+        env:
+          DOCS_BASE: ${{ steps.pages.outputs.base_path }}/
+        run: npm run docs:build
 
       - name: Upload GitHub Pages artifact
         if: github.event_name != 'pull_request'

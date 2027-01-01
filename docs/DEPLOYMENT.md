@@ -2,11 +2,15 @@
 
 The repository workflow publishes this VitePress project to:
 
-`https://kranz-org.github.io/kranz/`
+`https://kranz.justanorange.net/`
 
-The site uses `/kranz/` as its VitePress base path. In the GitHub repository,
-select **Settings → Pages → Source → GitHub Actions** once. Pull requests
-build the site without deploying it; pushes to `main` deploy it.
+In the GitHub repository, set **Settings → Pages → Source** to **GitHub Actions**
+and **Custom domain** to `kranz.justanorange.net`. The workflow reads the base
+path from GitHub Pages before building VitePress. Pull requests build the site
+without deploying it. Pushes to `main` deploy it.
+
+GitHub Pages redirects legacy project links under
+`https://kranz-org.github.io/kranz/` to the custom domain.
 
 ## Organization-root redirect
 
@@ -22,15 +26,15 @@ enable Pages from its default branch:
 <html lang="en">
   <head>
     <meta charset="utf-8">
-    <meta http-equiv="refresh" content="0; url=https://kranz-org.github.io/kranz/">
-    <link rel="canonical" href="https://kranz-org.github.io/kranz/">
+    <meta http-equiv="refresh" content="0; url=https://kranz.justanorange.net/">
+    <link rel="canonical" href="https://kranz.justanorange.net/">
     <title>Kranz documentation</title>
     <script>
-      location.replace('https://kranz-org.github.io/kranz/' + location.search + location.hash)
+      location.replace('https://kranz.justanorange.net/' + location.search + location.hash)
     </script>
   </head>
   <body>
-    <a href="https://kranz-org.github.io/kranz/">Open Kranz documentation</a>
+    <a href="https://kranz.justanorange.net/">Open Kranz documentation</a>
   </body>
 </html>
 ```
