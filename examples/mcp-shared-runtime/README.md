@@ -25,5 +25,5 @@ real resources and tools. Set `KRANZ_RUNTIME` to a name returned by `runtimes`
 to address another live project without restarting the server, and `KRANZ_BIN`
 to run an uninstalled build such as `../../bin/kranz`.
 It is deliberately small enough to audit; it is demo code, not a general MCP
-SDK. See the [published walkthrough](https://kranz-org.github.io/kranz/examples/mcp-shared-runtime)
+SDK. See the [published walkthrough](https://kranz.justanorange.net/examples/mcp-shared-runtime)
 for the full TUI, CLI, and MCP walkthrough and cleanup notes.

@@ -67,8 +67,8 @@ Register the existing binary once, globally, as a stdio MCP server running
 `kranz mcp`. It takes no project: the runtime is chosen per call, so one
 registration covers every project, and connecting creates nothing.
 
-See [Coding agents and your live runtimes](https://kranz-org.github.io/kranz/guide/mcp)
-for ownership behavior and examples, and the [MCP reference](https://kranz-org.github.io/kranz/reference/mcp)
+See [Coding agents and your live runtimes](https://kranz.justanorange.net/guide/mcp)
+for ownership behavior and examples, and the [MCP reference](https://kranz.justanorange.net/reference/mcp)
 for the exact resource, tool, cursor, confirmation, and error contracts.
 
 For Claude Code, the [Kranz plugin](./plugins/kranz) bundles the MCP connection
@@ -137,8 +137,8 @@ kranz down
 
 Use `kranz --help` to discover commands, `kranz COMMAND --help` for command
 options, and `--output json` for the versioned machine-readable envelope. See
-[Working from the command line](https://kranz-org.github.io/kranz/guide/cli-workflow)
-for a complete session and the [CLI reference](https://kranz-org.github.io/kranz/reference/cli)
+[Working from the command line](https://kranz.justanorange.net/guide/cli-workflow)
+for a complete session and the [CLI reference](https://kranz.justanorange.net/reference/cli)
 for every command, option, output contract, and exit code.
 
 ## What it handles
@@ -185,23 +185,23 @@ for every command, option, output contract, and exit code.
 
 ## Documentation
 
-- [Installation](https://kranz-org.github.io/kranz/guide/installation)
-- [Getting started](https://kranz-org.github.io/kranz/guide/getting-started)
-- [TUI · Terminal interface](https://kranz-org.github.io/kranz/guide/tui)
-- [CLI · Command line](https://kranz-org.github.io/kranz/guide/cli-workflow)
-- [MCP · Coding agents](https://kranz-org.github.io/kranz/guide/mcp)
-- [Configuration and lifecycle](https://kranz-org.github.io/kranz/guide/configuration)
-- [Environments: Docker, Podman, WSL2, and SSH](https://kranz-org.github.io/kranz/guide/environments)
-- [Configuration reference](https://kranz-org.github.io/kranz/reference/configuration)
-- [Annotated kranz.yaml](https://kranz-org.github.io/kranz/reference/kranz-yaml)
-- [CLI reference](https://kranz-org.github.io/kranz/reference/cli)
-- [MCP server reference](https://kranz-org.github.io/kranz/reference/mcp)
-- [Keyboard shortcuts](https://kranz-org.github.io/kranz/reference/controls)
-- [Troubleshooting](https://kranz-org.github.io/kranz/guide/troubleshooting)
+- [Installation](https://kranz.justanorange.net/guide/installation)
+- [Getting started](https://kranz.justanorange.net/guide/getting-started)
+- [TUI · Terminal interface](https://kranz.justanorange.net/guide/tui)
+- [CLI · Command line](https://kranz.justanorange.net/guide/cli-workflow)
+- [MCP · Coding agents](https://kranz.justanorange.net/guide/mcp)
+- [Configuration and lifecycle](https://kranz.justanorange.net/guide/configuration)
+- [Environments: Docker, Podman, WSL2, and SSH](https://kranz.justanorange.net/guide/environments)
+- [Configuration reference](https://kranz.justanorange.net/reference/configuration)
+- [Annotated kranz.yaml](https://kranz.justanorange.net/reference/kranz-yaml)
+- [CLI reference](https://kranz.justanorange.net/reference/cli)
+- [MCP server reference](https://kranz.justanorange.net/reference/mcp)
+- [Keyboard shortcuts](https://kranz.justanorange.net/reference/controls)
+- [Troubleshooting](https://kranz.justanorange.net/guide/troubleshooting)
 - [Runnable examples](examples/)
 
 The documentation source lives in [`docs/`](docs/) and is deployed to
-[`kranz-org.github.io/kranz/`](https://kranz-org.github.io/kranz/) from `main`.
+[`kranz.justanorange.net/`](https://kranz.justanorange.net/) from `main`.
 
 ## Development
 

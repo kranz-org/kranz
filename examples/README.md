@@ -170,7 +170,7 @@ with port forwarding (disabled by default until configured).
 ## Reference configuration
 
 `examples/reference/kranz.yaml` is not meant to be run: it is the annotated
-file behind the [configuration reference](https://kranz-org.github.io/kranz/reference/kranz-yaml),
+file behind the [configuration reference](https://kranz.justanorange.net/reference/kranz-yaml),
 using every part of the format with a comment on each field. A test loads and
 validates it, so it cannot drift from what Kranz actually accepts.
 
